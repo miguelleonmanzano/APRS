@@ -319,36 +319,77 @@ def ssid_num(cs):
     return int(m.group(1)) if m else None
 
 
-_moved_cache = {'at': 0.0, 'set': set()}
+TRACKER_SSID_MIN = 1
+TRACKER_SSID_MAX = 15
+# SSIDs above this (digis/iGates by convention) are only trackers when an actual
+# position change is observed: a user may misassign them to a tracker.
+TRACKER_SSID_STANDARD_MAX = 9
+MISASSIGNED_IDENTICAL_POSITIONS = 5
+_tracker_cache = {'at': 0.0, 'set': set()}
 
 
-def moved_calls():
-    """Callsigns with observed position variation: more than one distinct
-    position (~1 m precision) anywhere in the retained history."""
+def tracker_calls():
+    """Callsigns (SSID 1-15) that are really mobile.
+
+    Movement is the deciding factor: a station whose recent positions change is
+    a tracker, whatever its SSID. High SSIDs (-10..-15) are digis/iGates by
+    convention, but a user may assign them to a tracker by mistake, so they
+    count as trackers as soon as a position change is observed. If the last
+    MISASSIGNED_IDENTICAL_POSITIONS (5) beacons repeat exactly the same
+    position (5-decimal precision) the station is fixed (digipeater/iGate/
+    normal); for SSIDs 1-9 that needs the 5 identical beacons, while 10-15 are
+    considered fixed as soon as every observed position is identical. A fixed
+    station becomes a tracker again when its positions change.
+    """
     now = time.time()
-    if _moved_cache['at'] and now - _moved_cache['at'] < 60:
-        return _moved_cache['set']
+    if _tracker_cache['at'] and now - _tracker_cache['at'] < 60:
+        return _tracker_cache['set']
     with db_lock:
         rows = db.execute(
-            "SELECT source FROM frames "
+            "SELECT source, lat, lon FROM frames "
             "WHERE lat IS NOT NULL AND lon IS NOT NULL AND source IS NOT NULL "
-            "GROUP BY source "
-            "HAVING COUNT(DISTINCT ROUND(lat,5) || ',' || ROUND(lon,5)) > 1").fetchall()
-    s = {r['source'] for r in rows}
-    _moved_cache['at'] = now
-    _moved_cache['set'] = s
+            "ORDER BY source, ts, id")
+        states = {}
+        for r in rows:
+            cs = r['source']
+            n = ssid_num(cs)
+            if n is None or not (TRACKER_SSID_MIN <= n <= TRACKER_SSID_MAX):
+                continue
+            st = states.get(cs)
+            if st is None:
+                st = states[cs] = [0, deque(maxlen=MISASSIGNED_IDENTICAL_POSITIONS)]
+            st[0] += 1
+            st[1].append((round(r['lat'], 5), round(r['lon'], 5)))
+    s = set()
+    for cs, (count, last) in states.items():
+        n = ssid_num(cs)
+        # A fixed beacon is not a tracker. High SSIDs must show real movement:
+        # they are digis/iGates by convention and only became trackers through
+        # a user mistake, so identical positions rule them out immediately.
+        if (len(set(last)) == 1
+                and (count >= MISASSIGNED_IDENTICAL_POSITIONS
+                     or n > TRACKER_SSID_STANDARD_MAX)):
+            continue
+        s.add(cs)
+    _tracker_cache['at'] = now
+    _tracker_cache['set'] = s
     return s
 
 
 def is_tracker(cs, role=None):
-    """Tracker = SSID 0-10 AND observed position variation (even a tiny one).
-    A fixed beacon with a tracker-style SSID is just a station. A node that
-    calls itself a digi (or behaves as one) IS still a tracker when it sends
-    positions and moves; only the RX anchor never is."""
+    """Tracker = SSID 1-15 with recent position variation (even a tiny one).
+
+    Movement wins over the SSID: a user may assign a high SSID (-10..-15) to a
+    tracker, so a moving station is a tracker whatever its SSID. A station
+    whose recent beacons are all identical is fixed: for SSIDs 1-9 after 5
+    identical beacons, and for 10-15 as soon as every observed position is the
+    same. A digi that sends positions and moves is a tracker too; only the RX
+    anchor never is."""
     if role == 'rx':
         return False
     n = ssid_num(cs)
-    return n is not None and 0 <= n <= 10 and cs in moved_calls()
+    return (n is not None and TRACKER_SSID_MIN <= n <= TRACKER_SSID_MAX
+            and cs in tracker_calls())
 
 
 def _norm_comment(c):
@@ -1238,13 +1279,6 @@ def api_graph(rng, callsign=None):
             n['role'] = 'station'
         n['tracker'] = is_tracker(c, n['role'])
 
-    # Fixed beacons with a tracker-style SSID (0-10) are neither trackers nor
-    # digis: keep them off the map entirely (they stay in the DB and stats).
-    hidden = {c for c, n in nodes.items()
-              if n['role'] == 'station' and not n['tracker']
-              and ssid_num(c) is not None and 0 <= ssid_num(c) <= 10}
-    for c in hidden:
-        del nodes[c]
     links = [e for e in edges.values() if e['a'] in nodes and e['b'] in nodes]
     return {'range': rng, 'since': since, 'now': now, 'earliest': earliest,
             'db_bytes': db_file_bytes(), 'nodes': list(nodes.values()),
@@ -1439,14 +1473,17 @@ def api_stats():
 
 
 def api_trackers():
-    """Tracker callsigns (SSID 0-10) with observed movement, active in last 24 h.
+    """Tracker callsigns (SSID 1-15) that are really mobile, active in last 24 h.
 
-    A tracker needs BOTH a tracker-style SSID (0-10) and observed position
-    variation (even a tiny one) in the retained history: a fixed beacon using
-    such an SSID is just a station. The APRS symbol is NOT a discriminator,
-    because the LoRa firmware here defaults to the digi symbol '#' (overlay
-    'L') for trackers too (e.g. EA5RCI-4). A node that calls itself a digi (or
-    behaves as one) is STILL a tracker when it sends positions and moves.
+    Movement is the deciding factor: any station whose recent positions change
+    is a tracker, whatever its SSID. High SSIDs (-10..-15) are digis/iGates by
+    convention but a user may assign one to a tracker by mistake, so they count
+    as trackers as soon as a position change is observed. A station whose last
+    5 beacons repeat exactly the same position is fixed (digi/iGate/normal);
+    high SSIDs are fixed as soon as all their observed positions are identical.
+    The APRS symbol is NOT a discriminator, because the LoRa firmware here
+    defaults to the digi symbol '#' (overlay 'L') for trackers too (e.g.
+    EA5RCI-4).
     """
     now = int(time.time())
     if now - _trackers_cache['at'] < 60:
@@ -1460,10 +1497,11 @@ def api_trackers():
     for r in rows:
         cs = r['source']
         n = ssid_num(cs)
-        if n is None or not (0 <= n <= 10):
+        if n is None or not (TRACKER_SSID_MIN <= n <= TRACKER_SSID_MAX):
             continue
         by_src.setdefault(cs, []).append(r)
     out = []
+    movable = tracker_calls()
     for cs, pts in by_src.items():
         # collapse consecutive identical positions (stationary beacons)
         uniq = []
@@ -1475,8 +1513,8 @@ def api_trackers():
                 continue
             uniq.append(p)
         uniq = _drop_teleports(uniq)
-        if not uniq or cs not in moved_calls():
-            continue   # no observed position variation: not a tracker
+        if not uniq or cs not in movable:
+            continue   # fixed beacon with a misassigned SSID: not a tracker
         out.append(cs)
     out.sort()
     _trackers_cache.update(at=now, data=out)

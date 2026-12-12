@@ -62,11 +62,15 @@
     return 5 + Math.min(8, Math.log2(1 + count) * 2);
   }
 
-  // trackers (SSID 0-10 + observed movement, digis included): same visual weight as stations, but an arrow
-  // (movement symbol) instead of a circle
-  var TRACKER_SCALE = 2.3;   // tracker star noticeably larger than a station dot
-  function trackerSize(r) { return Math.round(r * 2 * TRACKER_SCALE); }
+  // trackers (any SSID 1-15 with recent movement; high SSIDs count too, digis included):
+  // star+T symbol instead of a circle. Every tracker uses exactly the same
+  // size in every view (live, tracker 24h, isolated, spiderfied clusters):
+  // the size must NOT depend on the frame count (that made some stars bigger
+  // than others in the live view). 28px is ~33% smaller than the former fixed
+  // 41px star (r=9, 24h view).
+  var TRACKER_STAR_SIZE = 28;
   function trackerIcon(size, color) {
+    if (!size) size = TRACKER_STAR_SIZE;
     return L.divIcon({
       className: 'tracker-icon',
       html: '<svg viewBox="0 0 24 24" width="' + size + '" height="' + size + '">' +
@@ -76,12 +80,21 @@
     });
   }
   function makeTrackerMarker(latlng, r, color) {
-    var size = trackerSize(r);
-    return L.marker(latlng, { icon: trackerIcon(size, color), keyboard: false });
+    // r (historical node radius) is accepted for call-site compatibility but
+    // deliberately ignored: all tracker stars are TRACKER_STAR_SIZE px.
+    return L.marker(latlng, { icon: trackerIcon(TRACKER_STAR_SIZE, color), keyboard: false });
   }
 
   // ----- tracker movement trail: single distinct color + a dot per past position -----
   var trackCache = {};
+  // star markers drawn by drawTrackerStar for trackers that are not in the
+  // live `markers` registry (not in the live node model): the latest-tracker
+  // highlight must reach these too, or it can only ever land on trackers that
+  // happen to be in the live model
+  var trackerStarMarkers = {};
+  // newest position ts per tracker heard over SSE while in the 24h view,
+  // recorded even when the tracker has no live node yet
+  var trackerLiveTs = {};
   var trackGen = 0;
   var trackers24On = false;
   var trackerFocus = null;      // callsign isolated in the tracker 24h view (null = all)
@@ -103,7 +116,7 @@
     }
     return TRAIL_PALETTE[i % TRAIL_PALETTE.length];
   }
-  var TRAIL_MIN_KM = 0.03;    // ignore GPS jitter: dots closer than ~30 m are dropped
+  var TRAIL_MIN_KM = 0.075;   // ignore GPS jitter: dots closer than ~75 m are dropped
   var TRAIL_STILL_KM = 0.1;   // moved <= 100 m: show only the last position
   function distKm(a, b) {
     var dLat = (b.lat - a.lat) * Math.PI / 180;
@@ -119,8 +132,8 @@
     var pos = Number(p.lat).toFixed(5) + ', ' + Number(p.lon).toFixed(5);
     var when = p.ts ? new Date(p.ts * 1000).toLocaleString() : '—';
     var recv = (p.via && p.via.length)
-      ? 'Repetido por ' + esc(p.via.join(', ')) + ' → SDR ' + esc(RX_LABEL)
-      : 'Recibido en directo por el SDR ' + esc(RX_LABEL);
+      ? 'Repetido por ' + esc(p.via.join(', ')) + ' → SDR'
+      : 'Directo → SDR';
     var html = '<div class="ti-call">' + esc(call) + '<span class="ti-tag">tracker</span></div>' +
       '<div class="ti-row"><span>' + (isLast ? 'Última posición' : 'Posición') + '</span><b>' + pos + '</b></div>' +
       '<div class="ti-row"><span>Hora</span><b>' + esc(when) + '</b></div>';
@@ -169,15 +182,25 @@
     // the newest position and with a fresh time label every time we redraw
     if (!map.hasLayer(m)) m.addTo(layer);
     m.setLatLng([p.lat, p.lon]);
+    // a reused live-view marker keeps the same fixed star size (and trail color)
+    if (m.setIcon) m.setIcon(trackerIcon(TRACKER_STAR_SIZE, trailColor(call)));
     var lbl = trackerLabelText(call, p.ts);
     var tt = m.getTooltip();
     if (!tt || tt.getContent() !== lbl) {
-      m.bindTooltip(lbl, { permanent: true, direction: 'top', className: 'nodelabel', offset: [0, -10], opacity: 1 });
+      m.bindTooltip(lbl, { permanent: true, direction: 'top', className: 'nodelabel', offset: [0, -10], opacity: 1, interactive: true });
     }
     // keep the shared live model in sync, or the next render() would put the
     // marker back at the position on the first page load
     var n = nodes.get(call);
     if (n) { n.lat = p.lat; n.lon = p.lon; if (p.ts > (n.last_ts || 0)) n.last_ts = p.ts; }
+    if (p.ts && p.ts > (trackerLiveTs[call] || 0)) trackerLiveTs[call] = p.ts;
+    trackerStarMarkers[call] = m;
+    // clicking the permanent label above the star does the same as the star
+    bindLabelClick(m, call);
+    // bindTooltip above may have recreated the tooltip container (fresh DOM
+    // node without the highlight class): re-apply the latest-tracker
+    // highlight so it stays until a newer tracker frame arrives
+    if (trackers24On) applyLatestTrackerLabel();
     bindViaHover(m, p, call, true);
     return m;
   }
@@ -236,7 +259,13 @@
   }
   function updateTrackerTracks() {
     hideTrackerHover();
-    if (!trackers24On) { moveLayer.clearLayers(); stopTrackersRefresh(); return; }
+    if (!trackers24On) {
+      moveLayer.clearLayers();
+      clearLatestTrackerLabel();
+      trackerStarMarkers = {};
+      stopTrackersRefresh();
+      return;
+    }
     startTrackersRefresh();
     var gen = ++trackGen;
     var now = Date.now();
@@ -262,6 +291,7 @@
           var c = trackCache[call + '|trk24'];
           if (c) drawTrail(c.pts, moveLayer, call);
         });
+        applyLatestTrackerLabel();
       });
     }
     if (trackersList && (now - trackersListAt) < 60000) { drawFor(trackersList); return; }
@@ -283,6 +313,86 @@
           refreshRecentPanel();
           renderLive();
           if (!trackerFocus) fitLive();
+        }
+      })
+      .catch(function () { });
+  }
+
+  // ----- highlight the tracker that sent the newest position -----
+  // In the 24 h tracker view the label of the tracker whose last position is
+  // the most recent one gets a stronger style. When another tracker transmits,
+  // the highlight moves to it and the previous label returns to normal.
+  function trackerLastTs(call) {
+    var ts = 0;
+    var c = trackCache[call + '|trk24'];
+    if (c && c.pts && c.pts.length) ts = c.pts[c.pts.length - 1].ts || 0;
+    var n = nodes.get(call);
+    if (n && (n.last_ts || 0) > ts) ts = n.last_ts;
+    if ((trackerLiveTs[call] || 0) > ts) ts = trackerLiveTs[call];
+    return ts;
+  }
+  function newestTrackerCall() {
+    var best = null, bestTs = -1;
+    trackerSet.forEach(function (call) {
+      if (trackerFocus && call !== trackerFocus) return;
+      var ts = trackerLastTs(call);
+      if (ts > bestTs) { bestTs = ts; best = call; }
+    });
+    return best;
+  }
+  function toggleLatestTrackerLabel(m, call, latest) {
+    var tt = m.getTooltip && m.getTooltip();
+    if (!tt || !tt._container) return;
+    tt._container.classList.toggle('label-latest-tracker',
+                                   !!latest && call === latest);
+  }
+  function clearLatestTrackerLabel() {
+    markers.forEach(function (m) {
+      var tt = m.getTooltip && m.getTooltip();
+      if (tt && tt._container) tt._container.classList.remove('label-latest-tracker');
+    });
+    Object.keys(trackerStarMarkers).forEach(function (call) {
+      var tt = trackerStarMarkers[call].getTooltip && trackerStarMarkers[call].getTooltip();
+      if (tt && tt._container) tt._container.classList.remove('label-latest-tracker');
+    });
+  }
+  function applyLatestTrackerLabel() {
+    if (!trackers24On) { clearLatestTrackerLabel(); return; }
+    var latest = newestTrackerCall();
+    markers.forEach(function (m, call) {
+      if (!trackerSet.has(call)) return;
+      toggleLatestTrackerLabel(m, call, latest);
+    });
+    // stars drawn outside the live registry (tracker not in the live model)
+    Object.keys(trackerStarMarkers).forEach(function (call) {
+      if (!trackerSet.has(call) || markers.has(call)) return;
+      toggleLatestTrackerLabel(trackerStarMarkers[call], call, latest);
+    });
+  }
+  // a tracker position just arrived over SSE: refresh the highlight at once,
+  // without waiting for the next 20 s trail poll
+  function noteLatestTracker(call, ts) {
+    if (!trackers24On || !call || !trackerSet.has(call)) return;
+    if (trackerFocus && call !== trackerFocus) return;
+    if (ts && ts > (trackerLiveTs[call] || 0)) trackerLiveTs[call] = ts;
+    var n = nodes.get(call);
+    if (n && ts && ts > (n.last_ts || 0)) n.last_ts = ts;
+    applyLatestTrackerLabel();
+  }
+
+  // Tracker set for the normal/live view: keeps marker styling right without
+  // having to open the 24 h screen first. Refreshed every minute.
+  function refreshTrackerSet() {
+    fetch('api/trackers')
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        var list = d.trackers || [];
+        var prev = Array.from(trackerSet).sort().join(',');
+        trackerSet = new Set(list);
+        nodes.forEach(function (n) { n.tracker = trackerSet.has(n.callsign); });
+        if (mode === 'live' && !focusMode && !trackers24On &&
+            prev !== list.slice().sort().join(',')) {
+          renderLive();
         }
       })
       .catch(function () { });
@@ -357,10 +467,10 @@
     }
     si.innerHTML = html;
     var back = $('#trk-focus-back');
-    if (back) back.addEventListener('click', function () { trackerFocus = null; applyTrackerFocus(); });
+    if (back) back.addEventListener('click', function () { trackerFocus = null; clearTrackerFilterUi(); applyTrackerFocus(); });
   }
 
-  // tracker = SSID 0-10 with observed position variation (flag from the backend);
+  // tracker = SSID 1-15 whose recent positions are not all identical (flag from the backend);
   // a moving digi is a tracker too, only the RX anchor is excluded
   function isSmallStation(node, role) {
     if (role === 'rx') return false;
@@ -407,7 +517,8 @@
         callsign: f.source, lat: f.lat, lon: f.lon,
         comment: f.comment || (prev ? prev.comment : ''),
         last_ts: f.ts, count: (prev ? prev.count : 0) + 1,
-        digi: prev ? prev.digi : false
+        digi: prev ? prev.digi : false,
+        tracker: prev ? !!prev.tracker : trackerSet.has(f.source)
       });
     }
     var hops = cleanHops(f.path);
@@ -466,10 +577,30 @@
     }
   }
 
+  // Clicking a marker's label does the same as clicking the marker itself:
+  // in the tracker 24h view it isolates that tracker, in the other views it
+  // opens its focus/card. Leaflet recreates the tooltip container whenever
+  // the label is rebound, so (re)attach the handler on every tooltipopen.
+  function bindLabelClick(m, callsign, action) {
+    m.on('tooltipopen', function (ev) {
+      var tt = ev && ev.tooltip;
+      var cont = tt && tt._container;
+      if (!cont || cont.__labelClickBound) return;
+      cont.__labelClickBound = true;
+      cont.addEventListener('click', function (e) {
+        e.stopPropagation();
+        if (action) action(callsign);
+        else if (trackers24On) toggleTrackerFocus(callsign);
+        else selectStation(callsign);
+      });
+    });
+  }
+
   function bindLabelBehavior(m, callsign) {
     m.off('mouseover.label mouseout.label');
     m.on('mouseover', function () { m._labelSticky = true; showLabel(callsign, 0); });
     m.on('mouseout', function () { m._labelSticky = false; if (mode !== 'live') m.closeTooltip(); });
+    bindLabelClick(m, callsign);
   }
 
   function locKey(n) { return n.lat.toFixed(3) + ',' + n.lon.toFixed(3); }
@@ -563,7 +694,10 @@
         permanent: true, direction: 'top', className: 'nodelabel',
         offset: [0, -6], opacity: 1, interactive: true
       });
-      if (!isRx) sm.on('click', function () { selectStation(call); });
+      if (!isRx) {
+        sm.on('click', function () { selectStation(call); });
+        bindLabelClick(sm, call, function (c) { selectStation(c); });
+      }
       cl.spiderMarkers.push(sm);
     });
     cl.expanded = true;
@@ -768,7 +902,7 @@
         markers.set(n.callsign, m);
       } else {
         m.setLatLng([n.lat, n.lon]);
-        if (small) m.setIcon(trackerIcon(trackerSize(r), color));
+        if (small) m.setIcon(trackerIcon(TRACKER_STAR_SIZE, color));
         else {
           m.setStyle({ color: color, weight: 2,
             fillColor: color, fillOpacity: 0.6 });
@@ -841,6 +975,7 @@
       try { map.fitBounds(pts, FIT_OPTS); fitted = true; } catch (e) { }
     }
     if (searchQuery) applySearchMap();
+    if (trackers24On) applyLatestTrackerLabel();
     updateTrackerTracks();
   }
 
@@ -1060,6 +1195,56 @@
     return true;
   }
 
+  // ---------- tracker 24h: momentary zoom to the sending tracker's trail ----------
+  // When a tracker sends a new position, frame the map on its whole trail for
+  // 5 s, then restore the exact view (centre + zoom) from before the fit. If
+  // another tracker transmits meanwhile the 5 s window restarts, but the view
+  // restored afterwards is still the original one from before the first fit.
+  // The restore is unconditional (it is not cancelled by map moves: Leaflet
+  // fires 'movestart' for our own animated fit too, asynchronously, which
+  // would otherwise cancel it on slow frames); it is only skipped if the user
+  // changed the time range or isolated a tracker in the meantime.
+  var TRACKER_ZOOM_MS = 5000;
+  var trackerZoomSavedView = null;
+  var trackerZoomTimer = null;
+  function cancelTrackerZoomRestore() {
+    if (trackerZoomTimer) { clearTimeout(trackerZoomTimer); trackerZoomTimer = null; }
+    trackerZoomSavedView = null;
+  }
+  function restoreTrackerZoomView() {
+    trackerZoomTimer = null;
+    var v = trackerZoomSavedView;
+    trackerZoomSavedView = null;
+    if (!v || !trackers24On) return;
+    if (trackerFocus !== v.focus || mode !== v.mode) return;   // user switched view meanwhile
+    try { map.setView(v.center, v.zoom); } catch (e) { }
+  }
+  function fitMapToTrackerTrail(call, f) {
+    if (!trackers24On || !call) return;
+    var pts = [];
+    var c = trackCache[call + '|trk24'];
+    if (c && c.pts) c.pts.forEach(function (p) {
+      if (p && p.lat != null && p.lon != null) pts.push([p.lat, p.lon]);
+    });
+    if (f && f.lat != null && f.lon != null) pts.push([f.lat, f.lon]);
+    if (!pts.length) return;
+    if (!trackerZoomSavedView ||
+        trackerZoomSavedView.focus !== trackerFocus ||
+        trackerZoomSavedView.mode !== mode) {
+      trackerZoomSavedView = { center: map.getCenter(), zoom: map.getZoom(), focus: trackerFocus, mode: mode };
+    }
+    var allSame = true;
+    for (var i = 1; i < pts.length; i++) {
+      if (pts[i][0] !== pts[0][0] || pts[i][1] !== pts[0][1]) { allSame = false; break; }
+    }
+    try {
+      if (allSame) map.setView(pts[0], Math.max(map.getZoom(), 13));
+      else map.fitBounds(pts, FIT_OPTS);
+    } catch (e) { }
+    if (trackerZoomTimer) clearTimeout(trackerZoomTimer);
+    trackerZoomTimer = setTimeout(restoreTrackerZoomView, TRACKER_ZOOM_MS);
+  }
+
   // ---------- tracker 24h: momentary live-style highlight ----------
   // When the SDR receives a position frame from a tracker, paint the same
   // route/labels as the "live" view (for that frame only) for 3 seconds,
@@ -1094,6 +1279,9 @@
       if (tt && !tt.options.permanent && !m._labelSticky) m.closeTooltip();
     });
     pulseLabels = [];
+    // the 3 s pulse is over: the highlighted "último" label must stay on the
+    // newest tracker until a newer tracker frame arrives, not fade with the pulse
+    if (trackers24On) applyLatestTrackerLabel();
   }
 
   function pulseTrackerFrame(f) {
@@ -1117,7 +1305,10 @@
     }
     // the tracker itself: flash + label with its role in this frame
     flash(f.source, 'source');
-    pulseLabel(f.source, 'origen');
+    pulseLabel(f.source, hops.length ? 'origen' : 'directo SDR');
+    noteLatestTracker(f.source, f.ts);
+    // frame the sending tracker's whole trail for 5 s, then restore the view
+    fitMapToTrackerTrail(f.source, f);
     // digipeaters on the path are not drawn in the 24h view, so show them
     // temporarily as part of this frame
     hops.forEach(function (c) {
@@ -1146,8 +1337,9 @@
     if (pts.length < 2) return;
     var calls = seq.filter(function (c) { return c && c !== 'SDR'; });
     var roles = {};
-    roles[f.source] = 'origen';
-    cleanHops(f.path).forEach(function (c) { roles[c] = 'repite'; });
+    var hops = cleanHops(f.path);
+    roles[f.source] = hops.length ? 'origen' : 'directo SDR';
+    hops.forEach(function (c) { roles[c] = 'repite'; });
     var tcpip = (f.path || []).some(function (h) {
       return /^(TCPIP|TCPXX)/i.test(String(h).replace(/\*+$/, ''));
     });
@@ -1255,7 +1447,8 @@
         (d.nodes || []).forEach(function (n) {
           nm.set(n.callsign, {
             callsign: n.callsign, name: n.name, lat: n.lat, lon: n.lon,
-            comment: n.comment, last_ts: n.last_ts, count: n.count, digi: n.role === 'digi'
+            comment: n.comment, last_ts: n.last_ts, count: n.count, digi: n.role === 'digi',
+            tracker: !!n.tracker
           });
           knownCalls.add(n.callsign);
         });
@@ -1427,7 +1620,11 @@
   }
   function fetchStationInfo(call) {
     if (call === RX_ID) return;   // SDR uses the RX coverage card, not a station card
-    fetch('api/station?callsign=' + encodeURIComponent(call) + '&range=' + encodeURIComponent(focusRange()))
+    // In live mode the map follows the last frame, but the station card must not
+    // shrink to 1 min: its counters would drop to 0 during normal TX pauses.
+    // Use the last 24 h so the stored history stays visible.
+    var rng = (mode === 'live') ? 'day' : focusRange();
+    fetch('api/station?callsign=' + encodeURIComponent(call) + '&range=' + encodeURIComponent(rng))
       .then(function (r) { return r.json(); })
       .then(function (d) { if (focusMode && focusCall === call) renderStationInfo(d); })
       .catch(function () { });
@@ -1435,7 +1632,7 @@
   function renderStationInfo(d) {
     var si = $('#station-info'); if (!si) return;
     if (!d || d.error || !d.callsign) { si.innerHTML = '<p class="muted">Sin datos de esta estación.</p>'; return; }
-    var rl = (mode === 'live') ? 'En vivo' : (RANGE_LABEL[d.range] || d.range || '');
+    var rl = RANGE_LABEL[d.range] || d.range || '';
     var html = '<div class="si-call">' + esc(d.callsign) + '<span class="si-range">' + esc(rl) + '</span></div>';
     html += '<div class="si-sub">' + (d.n_contacts || 0) + ' estaciones contactadas</div>';
     html += '<button class="track-btn" data-call="' + esc(d.callsign) + '">' + (tracks.has(d.callsign) ? 'Ocultar ruta' : 'Ver ruta') + '</button>';
@@ -1485,11 +1682,34 @@
     suggestEl.innerHTML = html;
     suggestEl.hidden = false;
   }
+  // clear the top-filter UI (search text + active state + clear button)
+  function clearTrackerFilterUi() {
+    if (searchEl) searchEl.value = '';
+    searchQuery = '';
+    hideSuggest();
+    var se = $('#search'); if (se) se.classList.remove('filter-active');
+    var cf = $('#btn-clear-filter'); if (cf) cf.hidden = true;
+  }
   function selectStation(call) {
     if (!call) return;
     if (searchEl) searchEl.value = call;
     searchQuery = call.toLowerCase();
     hideSuggest();
+    if (trackers24On && trackerSet.has(call)) {
+      // tracker 24h view: filtering a tracker from the top search does the
+      // same as clicking its star: isolate it (trail + star + info card)
+      // instead of the normal ego-network focus. Clear any normal-focus
+      // state first so its periodic refresh cannot overwrite the tracker card.
+      focusMode = false;
+      focusCall = null;
+      rxLayer.clearLayers();
+      var se = $('#search'); if (se) se.classList.add('filter-active');
+      markRangeBlink();
+      var cf = $('#btn-clear-filter'); if (cf) cf.hidden = false;
+      trackerFocus = call;
+      applyTrackerFocus();
+      return;
+    }
     enterFocus(call);
   }
 
@@ -1497,7 +1717,7 @@
     if (searchEl) searchEl.value = '';
     searchQuery = '';
     hideSuggest();
-    if (trackerFocus) { trackerFocus = null; applyTrackerFocus(); return; }
+    if (trackerFocus) { trackerFocus = null; clearTrackerFilterUi(); applyTrackerFocus(); return; }
     if (focusMode) exitFocus(); else applySearch();
   }
   var btnClearFilter = $('#btn-clear-filter');
@@ -1533,6 +1753,7 @@
       setTimeout(function () { if (trackers24On) fitTrackers(); }, 1200);
     } else {
       clearTrackerPulse();
+      cancelTrackerZoomRestore();
       updateTrackerTracks();   // clears the trails
       refreshRecentPanel();
       // back to the normal view and its time-filter highlight
@@ -1551,7 +1772,7 @@
       node = node.parentNode;
     }
     if (focusMode) clearFilter();
-    if (trackerFocus) { trackerFocus = null; applyTrackerFocus(); }
+    if (trackerFocus) { trackerFocus = null; clearTrackerFilterUi(); applyTrackerFocus(); }
   });
 
   var searchEl = $('#search');
@@ -1603,7 +1824,7 @@
 
   // ---------- recent frames panel ----------
   // a frame that belongs in the "tracker 24 h" panel: sent by a tracker
-  // (SSID 0-10 + observed movement, digis included, filtered by the backend) and carrying a position
+  // (SSID 1-15, recent movement, digis included, filtered by the backend) and carrying a position
   function frameIsTrackerPos(f) {
     return !!(f && f.lat != null && f.lon != null && trackerSet.has(f.source));
   }
@@ -1741,7 +1962,8 @@
         (d.nodes || []).forEach(function (n) {
           nodes.set(n.callsign, {
             callsign: n.callsign, name: n.name, lat: n.lat, lon: n.lon,
-            comment: n.comment, last_ts: n.last_ts, count: n.count, digi: n.role === 'digi'
+            comment: n.comment, last_ts: n.last_ts, count: n.count, digi: n.role === 'digi',
+            tracker: !!n.tracker
           });
           if (n.role === 'digi') digiSet.add(n.callsign);
           knownCalls.add(n.callsign);
@@ -1816,7 +2038,8 @@
           (d.nodes || []).forEach(function (n) {
             nm.set(n.callsign, {
               callsign: n.callsign, name: n.name, lat: n.lat, lon: n.lon,
-              comment: n.comment, last_ts: n.last_ts, count: n.count, digi: n.role === 'digi'
+              comment: n.comment, last_ts: n.last_ts, count: n.count, digi: n.role === 'digi',
+              tracker: !!n.tracker
             });
             knownCalls.add(n.callsign);
           });
@@ -1855,6 +2078,8 @@
   // initial load: open SSE first so the SDR is ordered to APRS ASAP,
   // then seed the map + last-minute routes from stored data.
   openSSE();
+  refreshTrackerSet();
+  setInterval(refreshTrackerSet, 60000);
   fetch('api/recent?limit=120').then(function (r) { return r.json(); })
     .then(function (d) {
       var rf = d.frames || [];

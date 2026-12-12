@@ -420,6 +420,7 @@
       hideTrackerInfo();
       fitTrackers();
     }
+    updateSdrButtonState();
   }
   function fitTrackerFocus() {
     if (!trackerFocus) return;
@@ -1496,7 +1497,7 @@
     fetch('api/graph?range=' + encodeURIComponent(range) + '&callsign=' + encodeURIComponent(RX_ID))
       .then(function (r) { return r.json(); })
       .then(function (d) {
-        if (!focusMode || focusCall !== RX_ID) return;
+        if (!focusMode || focusCall !== RX_ID || focusRange() !== range) return;
         renderRx(d);
       })
       .catch(function () { });
@@ -1580,6 +1581,8 @@
     if (si) { si.hidden = false; si.innerHTML = '<p class="muted">Cargando…</p>'; }
     if (pt) pt.textContent = (call === RX_ID) ? 'RX · Cobertura' : call;
     if (call !== RX_ID) fetchStationInfo(call);
+    if (call === RX_ID) sdrCycleAuto = true;
+    updateSdrButtonState();
   }
 
   function exitFocus() {
@@ -1595,6 +1598,7 @@
     if (pt) pt.textContent = 'Tramas recientes';
     setMode(mode);   // rebuild the normal view for the current range
     applySearch();
+    updateSdrButtonState();
   }
 
   // ----- station card (right panel) -----
@@ -1718,7 +1722,7 @@
     searchQuery = '';
     hideSuggest();
     if (trackerFocus) { trackerFocus = null; clearTrackerFilterUi(); applyTrackerFocus(); return; }
-    if (focusMode) exitFocus(); else applySearch();
+    if (focusMode) exitFocus(); else { applySearch(); updateSdrButtonState(); }
   }
   var btnClearFilter = $('#btn-clear-filter');
   if (btnClearFilter) btnClearFilter.addEventListener('click', clearFilter);
@@ -1731,6 +1735,15 @@
     trackerFocus = null;
     hideTrackerInfo();
     if (trackers24On) {
+      // Leaving the SDR coverage function for this view forgets it: coming
+      // back must not resume it (only the SDR button reactivates it).
+      if (focusMode && focusCall === RX_ID) {
+        focusMode = false;
+        focusCall = null;
+        rxLayer.clearLayers();
+        clearTrackerFilterUi();
+        markRangeBlink();
+      }
       // tracker 24h has its own range: hide the time-filter highlight
       document.querySelectorAll('.controls button[data-range]').forEach(function (b) {
         b.classList.remove('active');
@@ -1759,7 +1772,77 @@
       // back to the normal view and its time-filter highlight
       setMode(mode || 'live');
     }
+    updateSdrButtonState();
   });
+
+  // SDR filter button (second row, next to tracker 24 horas): toggles the
+  // SDR focus (its contact network + RX coverage card) on/off. From the
+  // tracker view it first leaves that view, then applies the SDR focus.
+  // SDR coverage cycle: while the SDR focus is active, step through every
+  // time range every 1.5 s (starting from the currently selected range).
+  // Pressing a time button by hand stops the cycle and stays on that time
+  // (coverage remains active); the cycle restarts next time the SDR focus
+  // is entered. Stops when the SDR focus is left.
+  var SDR_CYCLE_RANGES = ['live', '15m', 'hour', '6h', '12h', 'day', 'week', 'month', 'total'];
+  var SDR_CYCLE_MS = 1500;
+  var sdrCycleTimer = null;
+  var sdrCycleAuto = true;
+  function sdrFocusActive() {
+    return !trackers24On && focusMode && focusCall === RX_ID;
+  }
+  function scheduleSdrCycle() {
+    if (sdrCycleTimer) { clearTimeout(sdrCycleTimer); sdrCycleTimer = null; }
+    if (!sdrCycleAuto || !sdrFocusActive()) return;
+    sdrCycleTimer = setTimeout(function () {
+      sdrCycleTimer = null;
+      if (!sdrCycleAuto || !sdrFocusActive()) return;
+      var i = SDR_CYCLE_RANGES.indexOf(mode);
+      setMode(SDR_CYCLE_RANGES[(i + 1) % SDR_CYCLE_RANGES.length]);
+      scheduleSdrCycle();
+    }, SDR_CYCLE_MS);
+  }
+  // The three second-row buttons are one mode selector: exactly one is
+  // lit at any time — DIGIPEATERS is the normal mode (default at startup),
+  // TRACKER 24 HORAS the tracker view, COBERTURA SDR RX the SDR focus.
+  function updateSdrButtonState() {
+    var b = $('#btn-sdr-filter'); if (!b) return;
+    b.classList.toggle('active', sdrFocusActive());
+    var db = $('#btn-digipeaters');
+    if (db) db.classList.toggle('active', !trackers24On && !sdrFocusActive());
+    scheduleSdrCycle();
+  }
+  var btnSdrFilter = $('#btn-sdr-filter');
+  if (btnSdrFilter) btnSdrFilter.addEventListener('click', function () {
+    if (trackers24On) {
+      if (btnTrackers24) btnTrackers24.click();   // leave the tracker view first
+      selectStation(RX_ID);
+      return;
+    }
+    if (focusMode && focusCall === RX_ID) clearFilter();
+    else selectStation(RX_ID);
+  });
+
+  // DIGIPEATERS button (second row, left of tracker 24 horas): the normal
+  // mode (default at startup) — leaves the tracker 24h view and the SDR
+  // coverage focus, landing on the normal live view.
+  var btnDigipeaters = $('#btn-digipeaters');
+  if (btnDigipeaters) btnDigipeaters.addEventListener('click', function () {
+    if (trackers24On && btnTrackers24) btnTrackers24.click();   // leave tracker view
+    if (focusMode && focusCall === RX_ID) {
+      focusMode = false;
+      focusCall = null;
+      rxLayer.clearLayers();
+      clearTrackerFilterUi();
+      markRangeBlink();
+      var fl = $('#frames-list'), si = $('#station-info'), pt = $('#panel-title');
+      if (si) si.hidden = true;
+      if (fl) fl.hidden = false;
+      if (pt) pt.textContent = 'Tramas recientes';
+    }
+    setMode('live');
+    updateSdrButtonState();
+  });
+  updateSdrButtonState();   // initial mode at startup: DIGIPEATERS lit
 
   // clicking the map background (not a station marker/label/cluster) clears the focus filter
   map.on('click', function (e) {
@@ -2072,6 +2155,8 @@
         refreshRecentPanel();
       }
       setMode(btn.dataset.range);
+      if (sdrFocusActive()) sdrCycleAuto = false;   // manual time: stop cycling, stay here
+      updateSdrButtonState();
     });
   });
 

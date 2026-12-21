@@ -1,0 +1,477 @@
+package es.aprsnavigator.app.ui;
+
+import android.Manifest;
+import android.annotation.SuppressLint;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
+
+import org.osmdroid.util.GeoPoint;
+import org.osmdroid.views.MapView;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+import es.aprsnavigator.app.AprsApp;
+import es.aprsnavigator.app.R;
+import es.aprsnavigator.app.aprs.GeoUtils;
+import es.aprsnavigator.app.data.NodeRepository;
+import es.aprsnavigator.app.databinding.ActivityNavigationBinding;
+import es.aprsnavigator.app.map.OfflineMapManager;
+import es.aprsnavigator.app.map.TileMath;
+import es.aprsnavigator.app.model.AprsNode;
+import es.aprsnavigator.app.model.NodeRole;
+import es.aprsnavigator.app.service.ConnectionController;
+
+/**
+ * Pantalla «Ir a»: mapa de navegación offline con la posición actual del teléfono,
+ * el destino APRS en su última posición conocida, rumbo y distancia en línea recta.
+ */
+public class NavigationActivity extends AppCompatActivity {
+    public static final String EXTRA_CALLSIGN = "callsign";
+    /** Consulta APRS dirigida que pide a la estación que devuelva su posición. */
+    private static final String POSITION_QUERY = "?APRSP";
+    private static final long QUERY_INTERVAL_MS = 5 * 60 * 1000L;
+    /** Evita repetir la consulta si la pantalla se reanuda brevemente (p. ej. diálogo de permisos). */
+    private static final long QUERY_MIN_REENTRY_MS = 30 * 1000L;
+
+    private ActivityNavigationBinding binding;
+    private NodeRepository repository;
+    private OfflineMapManager mapManager;
+    private ConnectionController controller;
+    private MapView mapView;
+    private NavigationOverlay overlay;
+    private LocationManager locationManager;
+    private String callsign;
+    private AprsNode target;
+    private Location currentLocation;
+    private boolean autoFit = true;
+    private AprsNode own;
+    /** Último encuadre aplicado {zoom, lat, lon}, para no repintar por el temblor del GPS. */
+    private double[] fitted;
+    private long lastQueryAttemptAt;
+    private long lastQuerySentAt;
+    private boolean lastQuerySent;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private final Runnable queryRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (binding == null) return;
+            attemptPositionQuery();
+            handler.postDelayed(this, QUERY_INTERVAL_MS);
+        }
+    };
+
+    private final LocationListener locationListener = new LocationListener() {
+        @Override
+        public void onLocationChanged(@NonNull Location location) {
+            if (currentLocation == null || location.getTime() >= currentLocation.getTime() - 1500L) {
+                currentLocation = location;
+                updateNavigation();
+            }
+        }
+    };
+
+    private final NodeRepository.Listener repositoryListener = () -> handler.post(this::onRepositoryChanged);
+
+    private final ActivityResultLauncher<String[]> permissionLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+                if (hasLocationPermission()) {
+                    startLocationUpdates();
+                }
+                updateNavigation();
+            });
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+        binding = ActivityNavigationBinding.inflate(getLayoutInflater());
+        setContentView(binding.getRoot());
+        applyWindowInsets();
+
+        AprsApp app = (AprsApp) getApplication();
+        repository = app.getNodeRepository();
+        mapManager = app.getMapManager();
+        controller = app.getConnectionController();
+
+        callsign = getIntent().getStringExtra(EXTRA_CALLSIGN);
+        target = callsign == null ? null : repository.getNode(callsign);
+        if (target == null || !target.isPositioned()) {
+            Toast.makeText(this, R.string.nav_target_missing, Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
+        locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+
+        setupMap();
+        setupUi();
+        if (!hasLocationPermission()) {
+            requestLocationPermission();
+        }
+        updateNavigation();
+    }
+
+    private void applyWindowInsets() {
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        controller.setAppearanceLightStatusBars(true);
+        controller.setAppearanceLightNavigationBars(true);
+        View root = binding.getRoot();
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, windowInsets) -> {
+            Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
+            return WindowInsetsCompat.CONSUMED;
+        });
+    }
+
+    private void setupMap() {
+        Context ctx = this;
+        mapView = UiUtils.createOfflineMap(ctx, mapManager, 17.8);
+        FrameLayout container = binding.navMapContainer;
+        container.addView(mapView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        overlay = new NavigationOverlay(ctx);
+        mapView.getOverlays().add(overlay);
+        mapView.getController().setZoom(12.0);
+        mapView.getController().setCenter(new GeoPoint(target.lat, target.lon));
+        mapView.addOnFirstLayoutListener((v, left, top, right, bottom) -> fitToPoints());
+        // Las tarjetas cambian de alto con la información y el teléfono puede girar.
+        View.OnLayoutChangeListener refit = (v, l, t, r, b, ol, ot, or, ob) -> {
+            if (autoFit && (r - l != or - ol || b - t != ob - ot)) v.post(this::fitToPoints);
+        };
+        mapView.addOnLayoutChangeListener(refit);
+        binding.navTopBar.addOnLayoutChangeListener(refit);
+        binding.navBottomCard.addOnLayoutChangeListener(refit);
+
+        mapView.setOnTouchListener((v, event) -> {
+            if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                autoFit = false;
+                updateCenterButton();
+            }
+            return false;
+        });
+    }
+
+    private void setupUi() {
+        binding.btnNavBack.setOnClickListener(v -> finish());
+        binding.btnNavZoomIn.setOnClickListener(v -> {
+            releaseFit();
+            mapView.getController().zoomIn();
+        });
+        binding.btnNavZoomOut.setOnClickListener(v -> {
+            releaseFit();
+            mapView.getController().zoomOut();
+        });
+        binding.btnNavCenter.setOnClickListener(v -> {
+            autoFit = true;
+            updateCenterButton();
+            fitToPoints();
+        });
+        binding.btnNavPermission.setOnClickListener(v -> requestLocationPermission());
+    }
+
+    /** El usuario toma el control del encuadre; la mira lo devuelve al automático. */
+    private void releaseFit() {
+        autoFit = false;
+        updateCenterButton();
+    }
+
+    private void updateCenterButton() {
+        if (binding == null) return;
+        int color = ContextCompat.getColor(this, autoFit ? R.color.primary : R.color.on_surface_variant);
+        binding.btnNavCenter.setColorFilter(color);
+    }
+
+    // ------------------------------------------------------------------
+    // Ubicación (GPS del teléfono; funciona sin internet)
+    // ------------------------------------------------------------------
+
+    private boolean hasLocationPermission() {
+        return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestLocationPermission() {
+        permissionLauncher.launch(new String[]{
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION
+        });
+    }
+
+    private void startLocationUpdates() {
+        if (!hasLocationPermission() || locationManager == null) return;
+        try {
+            if (currentLocation == null) {
+                for (String provider : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER}) {
+                    if (!LocationManager.PASSIVE_PROVIDER.equals(provider) && !locationManager.isProviderEnabled(provider)) continue;
+                    Location last = locationManager.getLastKnownLocation(provider);
+                    if (last != null && (currentLocation == null || last.getTime() > currentLocation.getTime())) {
+                        currentLocation = last;
+                    }
+                }
+            }
+            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, locationListener, Looper.getMainLooper());
+            }
+            if (locationManager.isProviderEnabled(LocationManager.NETWORK_PROVIDER)) {
+                locationManager.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 2000L, 0f, locationListener, Looper.getMainLooper());
+            }
+        } catch (SecurityException ignored) {
+            // el diálogo de permisos volverá a mostrarse si es necesario
+        }
+    }
+
+    private void stopLocationUpdates() {
+        if (locationManager == null) return;
+        try {
+            locationManager.removeUpdates(locationListener);
+        } catch (Exception ignored) {
+            // nada
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Cálculo y pintado de rumbo/distancia
+    // ------------------------------------------------------------------
+
+    private void onRepositoryChanged() {
+        if (binding == null) return;
+        AprsNode fresh = callsign == null ? null : repository.getNode(callsign);
+        if (fresh == null || !fresh.isPositioned()) {
+            Toast.makeText(this, R.string.nav_target_missing, Toast.LENGTH_SHORT).show();
+            finish();
+            return;
+        }
+        target = fresh;
+        updateNavigation();
+    }
+
+    @SuppressLint("Range")
+    private void updateNavigation() {
+        if (binding == null || target == null) return;
+        long now = System.currentTimeMillis();
+        NodeRole role = target.role == null ? NodeRole.UNKNOWN : target.role;
+        String roleText = role.label + (target.isDemo() ? " · DEMO" : "");
+        if (target.lastPath != null && !target.lastPath.isEmpty()) roleText += " · vía " + target.lastPath;
+        binding.navTargetCallsign.setText(target.callsign);
+        binding.navTargetRole.setText(roleText);
+        binding.navTargetCoords.setText(GeoUtils.formatLat(target.lat) + " · " + GeoUtils.formatLon(target.lon));
+        binding.navTargetLast.setText(getString(R.string.nav_last_packet,
+                UiUtils.formatLastPacketTime(this, target.lastSeen, now),
+                UiUtils.timeAgo(this, target.lastSeen, now))
+                + " · " + target.packetCount + (target.packetCount == 1 ? " paquete" : " paquetes"));
+        String comment = target.comment == null ? "" : target.comment.trim();
+        binding.navTargetComment.setText(comment);
+        binding.navTargetComment.setVisibility(comment.isEmpty() ? View.GONE : View.VISIBLE);
+
+        boolean permission = hasLocationPermission();
+        binding.btnNavPermission.setVisibility(permission ? View.GONE : View.VISIBLE);
+        GeoPoint targetPoint = new GeoPoint(target.lat, target.lon);
+        GeoPoint userPoint = null;
+        float userHeading = Float.NaN;
+        double bearing = Double.NaN;
+
+        if (permission && currentLocation != null) {
+            userPoint = new GeoPoint(currentLocation.getLatitude(), currentLocation.getLongitude());
+            if (currentLocation.hasBearing()) {
+                float rawBearing = currentLocation.getBearing();
+                if (!Float.isNaN(rawBearing) && rawBearing >= 0f && rawBearing < 360f) {
+                    userHeading = rawBearing;
+                }
+            }
+            bearing = GeoUtils.bearingDeg(currentLocation.getLatitude(), currentLocation.getLongitude(), target.lat, target.lon);
+            double distanceKm = GeoUtils.haversineKm(currentLocation.getLatitude(), currentLocation.getLongitude(),
+                    target.lat, target.lon);
+            binding.navDistance.setText(GeoUtils.formatDistance(distanceKm));
+            binding.navDirection.setText(getString(R.string.nav_direction_line,
+                    ((int) Math.round(bearing)) % 360, GeoUtils.compassPoint(bearing)));
+            binding.navDirectionIcon.setRotation((float) bearing);
+            String coord = GeoUtils.formatCoord(currentLocation.getLatitude(), currentLocation.getLongitude());
+            if (currentLocation.hasAccuracy()) {
+                binding.navMyLocation.setText(getString(R.string.nav_my_location, coord,
+                        Math.round(currentLocation.getAccuracy())));
+            } else {
+                binding.navMyLocation.setText(getString(R.string.nav_my_location_no_accuracy, coord));
+            }
+        } else {
+            binding.navDistance.setText(R.string.nav_distance_unknown);
+            binding.navDirection.setText(permission ? R.string.nav_searching_location : R.string.nav_no_location_permission);
+            binding.navDirectionIcon.setRotation(0f);
+            binding.navMyLocation.setText(permission ? R.string.nav_gps_waiting_hint : R.string.nav_no_location_permission);
+        }
+        binding.navGoal.setText(getString(R.string.nav_goal, target.callsign) + " · "
+                + getString(R.string.nav_last_packet,
+                UiUtils.formatLastPacketTime(this, target.lastSeen, now),
+                UiUtils.timeAgo(this, target.lastSeen, now)));
+
+        String mine = controller.getOwnCallsign().trim().toUpperCase(Locale.ROOT);
+        own = mine.isEmpty() || mine.equalsIgnoreCase(target.callsign) ? null : repository.getNode(mine);
+        overlay.setData(userPoint, userHeading, target);
+        overlay.setOwn(own);
+        mapView.invalidate();
+        updateQueryStatus();
+
+        if (autoFit) fitToPoints();
+    }
+
+    /**
+     * Encuadra lo más grande posible el destino y nuestra estación (y la posición del
+     * teléfono, que es el origen de la distancia) en la parte del mapa libre de tarjetas.
+     */
+    private void fitToPoints() {
+        if (mapView == null || binding == null || target == null || !mapView.isLayoutOccurred()) return;
+        List<GeoPoint> points = new ArrayList<>();
+        points.add(new GeoPoint(target.lat, target.lon));
+        if (own != null && own.isPositioned()) points.add(new GeoPoint(own.lat, own.lon));
+        if (currentLocation != null) {
+            points.add(new GeoPoint(currentLocation.getLatitude(), currentLocation.getLongitude()));
+        }
+        double minLat = 90.0;
+        double maxLat = -90.0;
+        double minLon = 180.0;
+        double maxLon = -180.0;
+        for (GeoPoint p : points) {
+            minLat = Math.min(minLat, p.getLatitude());
+            maxLat = Math.max(maxLat, p.getLatitude());
+            minLon = Math.min(minLon, p.getLongitude());
+            maxLon = Math.max(maxLon, p.getLongitude());
+        }
+
+        double maxZoom = mapView.getMaxZoomLevel();
+        // No pedir más de lo que se puede ampliar desde el detalle guardado (5 niveles).
+        for (GeoPoint p : points) {
+            int stored = mapManager.getMaxStoredZoom(p.getLatitude(), p.getLongitude());
+            if (stored >= 0) maxZoom = Math.min(maxZoom, stored + 5);
+        }
+
+        int width = mapView.getWidth();
+        int height = mapView.getHeight();
+        int side = UiUtils.dp(this, 40);
+        int top = binding.navTopBar.getBottom() + UiUtils.dp(this, 32);
+        int bottom = height - binding.navBottomCard.getTop() + UiUtils.dp(this, 32);
+        // En apaisado las tarjetas casi tapan el mapa: se dejan márgenes mínimos.
+        if (height - top - bottom < height / 4) {
+            top = height * 3 / 8;
+            bottom = height * 3 / 8;
+        }
+        double[] fit = TileMath.fitBounds(minLat, minLon, maxLat, maxLon, width, height,
+                side, top, side + UiUtils.dp(this, 44), bottom, maxZoom);
+        if (fit == null) return;
+        double zoom = Math.max(mapView.getMinZoomLevel(), fit[0]);
+        if (fitted != null && Math.abs(fitted[0] - zoom) < 0.05
+                && GeoUtils.haversineKm(fitted[1], fitted[2], fit[1], fit[2]) < 0.015
+                && Math.abs(mapView.getZoomLevelDouble() - zoom) < 0.05
+                && GeoUtils.haversineKm(mapView.getMapCenter().getLatitude(),
+                        mapView.getMapCenter().getLongitude(), fit[1], fit[2]) < 0.015) {
+            return;
+        }
+        fitted = new double[]{zoom, fit[1], fit[2]};
+        mapView.getController().setZoom(zoom);
+        mapView.getController().setCenter(new GeoPoint(fit[1], fit[2]));
+    }
+
+    // ------------------------------------------------------------------
+    // Consulta de posición ?APRSP (solo mientras «Ir a» está activo)
+    // ------------------------------------------------------------------
+
+    private void startQueryLoop() {
+        handler.removeCallbacks(queryRunnable);
+        if (target == null) return;
+        long now = System.currentTimeMillis();
+        long elapsed = lastQueryAttemptAt == 0 ? Long.MAX_VALUE : now - lastQueryAttemptAt;
+        if (elapsed >= QUERY_MIN_REENTRY_MS) {
+            attemptPositionQuery();
+            handler.postDelayed(queryRunnable, QUERY_INTERVAL_MS);
+        } else {
+            // Reanudación breve (permiso, diálogo…): no duplicar; mantener el ciclo de 5 min.
+            long delay = Math.max(1000L, QUERY_INTERVAL_MS - elapsed);
+            handler.postDelayed(queryRunnable, delay);
+        }
+        updateQueryStatus();
+    }
+
+    private void stopQueryLoop() {
+        handler.removeCallbacks(queryRunnable);
+    }
+
+    private void attemptPositionQuery() {
+        if (target == null) return;
+        lastQueryAttemptAt = System.currentTimeMillis();
+        lastQuerySent = controller.sendAprsMessage(target.callsign, POSITION_QUERY);
+        if (lastQuerySent) lastQuerySentAt = lastQueryAttemptAt;
+        updateQueryStatus();
+    }
+
+    private void updateQueryStatus() {
+        if (binding == null || target == null) return;
+        if (lastQueryAttemptAt == 0) {
+            binding.navQueryStatus.setText(getString(R.string.nav_query_pending, target.callsign));
+        } else if (lastQuerySent) {
+            binding.navQueryStatus.setText(getString(R.string.nav_query_sent, target.callsign,
+                    UiUtils.formatClockTime(lastQuerySentAt)));
+        } else {
+            binding.navQueryStatus.setText(getString(R.string.nav_query_failed, target.callsign));
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Ciclo de vida
+    // ------------------------------------------------------------------
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        repository.addListener(repositoryListener);
+        if (mapView != null) mapView.onResume();
+        if (hasLocationPermission()) startLocationUpdates();
+        updateNavigation();
+        startQueryLoop();
+    }
+
+    @Override
+    protected void onPause() {
+        // Al salir de «Ir a» se detienen las consultas ?APRSP y se dejan de esperar respuestas.
+        stopQueryLoop();
+        if (controller != null) controller.cancelPendingPositionQueries();
+        super.onPause();
+        repository.removeListener(repositoryListener);
+        stopLocationUpdates();
+        if (mapView != null) mapView.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        if (mapView != null) {
+            mapView.onDetach();
+            mapView = null;
+        }
+        binding = null;
+        super.onDestroy();
+    }
+}

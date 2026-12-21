@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="30dp"
+    android:height="30dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <!-- Símbolo GPS: disco con cuatro marcas de mira; el número de satélites va dentro. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M16,4.2a11.8,11.8 0,1 0,0 23.6a11.8,11.8 0,1 0,0 -23.6z" />
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2"
+        android:pathData="M16,0.9v1.6M16,29.5v1.6M0.9,16h1.6M29.5,16h1.6" />
+</vector>

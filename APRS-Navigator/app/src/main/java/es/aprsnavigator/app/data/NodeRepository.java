@@ -1,0 +1,410 @@
+package es.aprsnavigator.app.data;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.os.Handler;
+import android.os.Looper;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import es.aprsnavigator.app.aprs.AprsParser;
+import es.aprsnavigator.app.aprs.GeoUtils;
+import es.aprsnavigator.app.model.AprsNode;
+import es.aprsnavigator.app.model.AprsPosition;
+import es.aprsnavigator.app.model.NodeRole;
+import es.aprsnavigator.app.model.ParsedPacket;
+
+/**
+ * Repositorio único de nodos APRS. Todas las escrituras están sincronizadas y se
+ * hacen en una transacción; las lecturas devuelven objetos desconectados de SQLite.
+ */
+public class NodeRepository {
+    public interface Listener {
+        void onNodesChanged();
+    }
+
+    private static final long DEDUPE_WINDOW_MS = 8000L;
+    private static final double MOVE_THRESHOLD_KM = 0.02; // 20 m
+    private static final double TRACK_POINT_KM = 0.01;   // 10 m
+    private static final int MAX_HISTORY_PER_NODE = 1000;
+    private static final int MAX_PACKET_LOG = 400;
+
+    private final AprsDatabase helper;
+    private final SQLiteDatabase db;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
+    private final AtomicBoolean notifyPending = new AtomicBoolean(false);
+    private final LinkedHashMap<String, Long> recentFingerprints = new LinkedHashMap<>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Long> eldest) {
+            return size() > 256;
+        }
+    };
+    private int packetLogCounter;
+    private volatile int maxAgeHours = AppPrefs.DEFAULT_NODE_MAX_AGE_HOURS;
+
+    public NodeRepository(Context context) {
+        helper = new AprsDatabase(context);
+        db = helper.getWritableDatabase();
+    }
+
+    /** Ventana de visualización: solo se listan nodos vistos en las últimas {@code hours} horas. */
+    public int getMaxAgeHours() {
+        return maxAgeHours;
+    }
+
+    public void setMaxAgeHours(int hours) {
+        int value = Math.max(1, hours);
+        if (maxAgeHours != value) {
+            maxAgeHours = value;
+            notifyChanged();
+        }
+    }
+
+    public boolean isWithinTimeWindow(AprsNode node) {
+        return node != null && node.lastSeen >= cutoff();
+    }
+
+    private long cutoff() {
+        return System.currentTimeMillis() - maxAgeHours * 3_600_000L;
+    }
+
+    public void addListener(Listener listener) {
+        if (listener != null && !listeners.contains(listener)) listeners.add(listener);
+    }
+
+    public void removeListener(Listener listener) {
+        listeners.remove(listener);
+    }
+
+    private void notifyChanged() {
+        if (notifyPending.compareAndSet(false, true)) {
+            mainHandler.post(() -> {
+                notifyPending.set(false);
+                for (Listener l : listeners) {
+                    l.onNodesChanged();
+                }
+            });
+        }
+    }
+
+    /**
+     * Registra un paquete decodificado. Devuelve true si se almacenó (false si era duplicado o inválido).
+     */
+    public synchronized boolean record(ParsedPacket packet, long now, String origin) {
+        if (packet == null || !AprsParser.isValidCallsign(packet.source)) return false;
+        String source = packet.source;
+        String safeOrigin = "demo".equals(origin) ? "demo" : "live";
+
+        String fingerprint = source + "|" + packet.info;
+        Long seenAt = recentFingerprints.get(fingerprint);
+        if (seenAt != null && now - seenAt < DEDUPE_WINDOW_MS) {
+            return false;
+        }
+        recentFingerprints.put(fingerprint, now);
+
+        boolean stored = false;
+        db.beginTransaction();
+        try {
+            long previousPositionTime = 0;
+            AprsNode node = queryNode(source);
+            if (node == null) {
+                node = new AprsNode();
+                node.callsign = source;
+                node.firstSeen = now;
+                node.role = NodeRole.UNKNOWN;
+            } else {
+                previousPositionTime = node.lastPositionTime;
+            }
+            node.origin = safeOrigin;
+            node.lastSeen = Math.max(node.lastSeen, now);
+            node.packetCount += 1;
+            node.lastPath = AprsParser.formatPath(packet.path);
+
+            if (packet.hasPosition && GeoUtils.isValidPosition(packet.lat, packet.lon)) {
+                boolean hadPosition = node.hasPosition;
+                double oldLat = node.lat;
+                double oldLon = node.lon;
+                double movedKm = hadPosition ? GeoUtils.haversineKm(oldLat, oldLon, packet.lat, packet.lon) : Double.MAX_VALUE;
+                boolean moved = hadPosition && movedKm > MOVE_THRESHOLD_KM;
+                node.role = NodeClassifier.classifyPosition(packet, hadPosition ? node.role : null, moved);
+                node.lat = packet.lat;
+                node.lon = packet.lon;
+                node.hasPosition = true;
+                node.lastPositionTime = now;
+                node.symbolTable = nullToEmpty(packet.symbolTable);
+                node.symbolCode = nullToEmpty(packet.symbolCode);
+                node.comment = packet.comment == null ? "" : packet.comment;
+                node.speedKnots = packet.speedKnots;
+                node.course = packet.course;
+                node.altitudeMeters = packet.altitudeMeters;
+
+                boolean addHistory = !hadPosition
+                        || (moved && movedKm >= TRACK_POINT_KM)
+                        || (now - previousPositionTime >= 600_000L);
+                if (addHistory) {
+                    insertPosition(node);
+                    pruneHistory(source);
+                }
+            } else {
+                if (packet.type == ParsedPacket.Type.STATUS && packet.comment != null && !packet.comment.isEmpty()) {
+                    if (!node.hasPosition || node.comment == null || node.comment.isEmpty()) {
+                        node.comment = packet.comment;
+                    }
+                } else if ((node.comment == null || node.comment.isEmpty())
+                        && packet.comment != null && !packet.comment.isEmpty()) {
+                    node.comment = packet.comment;
+                }
+                if (node.role == null) node.role = NodeRole.UNKNOWN;
+            }
+
+            writeNode(node);
+
+            // Los digipeaters usados en la ruta también son nodos descubiertos (sin posición propia).
+            for (String digi : packet.usedDigis) {
+                if (digi.equals(source) || !AprsParser.isValidCallsign(digi)) continue;
+                AprsNode d = queryNode(digi);
+                if (d == null) {
+                    d = new AprsNode();
+                    d.callsign = digi;
+                    d.firstSeen = now;
+                    d.role = NodeRole.DIGI;
+                    d.origin = safeOrigin;
+                    d.comment = "Digipeater visto en la ruta de " + source;
+                }
+                d.lastSeen = Math.max(d.lastSeen, now);
+                d.packetCount += 1;
+                d.lastPath = node.lastPath;
+                if (d.role == NodeRole.UNKNOWN) d.role = NodeRole.DIGI;
+                writeNode(d);
+            }
+
+            insertPacketLog(packet, now, safeOrigin);
+            packetLogCounter++;
+            if (packetLogCounter % 20 == 0) {
+                db.execSQL("DELETE FROM packets WHERE id NOT IN (SELECT id FROM packets ORDER BY id DESC LIMIT " + MAX_PACKET_LOG + ")");
+            }
+            db.setTransactionSuccessful();
+            stored = true;
+        } finally {
+            db.endTransaction();
+        }
+        if (stored) notifyChanged();
+        return stored;
+    }
+
+    private void insertPosition(AprsNode node) {
+        ContentValues cv = new ContentValues();
+        cv.put("callsign", node.callsign);
+        cv.put("ts", node.lastPositionTime);
+        cv.put("lat", node.lat);
+        cv.put("lon", node.lon);
+        cv.put("speed_knots", node.speedKnots);
+        cv.put("course", node.course);
+        cv.put("altitude_m", node.altitudeMeters);
+        db.insertOrThrow("positions", null, cv);
+    }
+
+    private void pruneHistory(String callsign) {
+        db.execSQL("DELETE FROM positions WHERE callsign = ? AND id NOT IN "
+                        + "(SELECT id FROM positions WHERE callsign = ? ORDER BY ts DESC, id DESC LIMIT " + MAX_HISTORY_PER_NODE + ")",
+                new Object[]{callsign, callsign});
+    }
+
+    private void insertPacketLog(ParsedPacket p, long now, String origin) {
+        ContentValues cv = new ContentValues();
+        cv.put("ts", now);
+        cv.put("source", p.source);
+        String raw = p.rawLine == null ? "" : p.rawLine;
+        cv.put("raw", raw.length() > 500 ? raw.substring(0, 500) : raw);
+        cv.put("type", p.type == null ? "OTHER" : p.type.name());
+        cv.put("origin", origin);
+        cv.put("has_position", p.hasPosition ? 1 : 0);
+        if (p.hasPosition) {
+            cv.put("lat", p.lat);
+            cv.put("lon", p.lon);
+        } else {
+            cv.putNull("lat");
+            cv.putNull("lon");
+        }
+        db.insertOrThrow("packets", null, cv);
+    }
+
+    private void writeNode(AprsNode n) {
+        ContentValues cv = new ContentValues();
+        cv.put("callsign", n.callsign);
+        cv.put("first_seen", n.firstSeen);
+        cv.put("last_seen", n.lastSeen);
+        cv.put("last_position_time", n.lastPositionTime);
+        if (n.hasPosition) {
+            cv.put("lat", n.lat);
+            cv.put("lon", n.lon);
+        } else {
+            cv.putNull("lat");
+            cv.putNull("lon");
+        }
+        cv.put("has_position", n.hasPosition ? 1 : 0);
+        cv.put("symbol_table", n.symbolTable);
+        cv.put("symbol_code", n.symbolCode);
+        cv.put("comment", n.comment);
+        cv.put("speed_knots", n.speedKnots);
+        cv.put("course", n.course);
+        cv.put("altitude_m", n.altitudeMeters);
+        cv.put("packet_count", n.packetCount);
+        cv.put("role", (n.role == null ? NodeRole.UNKNOWN : n.role).name());
+        cv.put("last_path", n.lastPath);
+        cv.put("origin", n.origin);
+        db.insertWithOnConflict("nodes", null, cv, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    private AprsNode queryNode(String callsign) {
+        try (Cursor c = db.query("nodes", null, "callsign = ?", new String[]{callsign}, null, null, null)) {
+            if (c.moveToFirst()) return readNode(c);
+        }
+        return null;
+    }
+
+    public synchronized AprsNode getNode(String callsign) {
+        if (callsign == null) return null;
+        return queryNode(callsign.trim().toUpperCase(java.util.Locale.ROOT));
+    }
+
+    public synchronized List<AprsNode> getAllNodes() {
+        List<AprsNode> out = new ArrayList<>();
+        try (Cursor c = db.query("nodes", null, "last_seen >= ?", new String[]{String.valueOf(cutoff())},
+                null, null, "last_seen DESC")) {
+            while (c.moveToNext()) out.add(readNode(c));
+        }
+        return out;
+    }
+
+    public synchronized List<AprsNode> getPositionedNodes() {
+        List<AprsNode> out = new ArrayList<>();
+        try (Cursor c = db.query("nodes", null, "has_position = 1 AND last_seen >= ?",
+                new String[]{String.valueOf(cutoff())}, null, null, "last_seen DESC")) {
+            while (c.moveToNext()) out.add(readNode(c));
+        }
+        return out;
+    }
+
+    public synchronized List<AprsPosition> getTrack(String callsign) {
+        List<AprsPosition> out = new ArrayList<>();
+        try (Cursor c = db.query("positions", null, "callsign = ?", new String[]{callsign},
+                null, null, "ts ASC, id ASC")) {
+            while (c.moveToNext()) {
+                AprsPosition p = new AprsPosition();
+                p.id = c.getLong(c.getColumnIndexOrThrow("id"));
+                p.callsign = c.getString(c.getColumnIndexOrThrow("callsign"));
+                p.ts = c.getLong(c.getColumnIndexOrThrow("ts"));
+                p.lat = c.getDouble(c.getColumnIndexOrThrow("lat"));
+                p.lon = c.getDouble(c.getColumnIndexOrThrow("lon"));
+                p.speedKnots = getNullableDouble(c, "speed_knots");
+                p.course = getNullableDouble(c, "course");
+                p.altitudeMeters = getNullableDouble(c, "altitude_m");
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
+    public synchronized int countNodes() {
+        return scalar("SELECT COUNT(*) FROM nodes WHERE last_seen >= " + cutoff());
+    }
+
+    public synchronized int countPositioned() {
+        return scalar("SELECT COUNT(*) FROM nodes WHERE has_position = 1 AND last_seen >= " + cutoff());
+    }
+
+    public synchronized int countDemoNodes() {
+        return scalar("SELECT COUNT(*) FROM nodes WHERE origin = 'demo' AND last_seen >= " + cutoff());
+    }
+
+    public synchronized int countLiveNodes() {
+        return scalar("SELECT COUNT(*) FROM nodes WHERE origin = 'live' AND last_seen >= " + cutoff());
+    }
+
+    public synchronized String getLatestTrackerCallsign() {
+        try (Cursor c = db.rawQuery(
+                "SELECT callsign FROM nodes WHERE has_position = 1 AND role = 'TRACKER' AND last_seen >= ? "
+                        + "ORDER BY last_position_time DESC LIMIT 1",
+                new String[]{String.valueOf(cutoff())})) {
+            if (c.moveToFirst()) return c.getString(0);
+        }
+        return null;
+    }
+
+    public synchronized void deleteAllNodes() {
+        db.beginTransaction();
+        try {
+            db.delete("positions", null, null);
+            db.delete("packets", null, null);
+            db.delete("nodes", null, null);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        recentFingerprints.clear();
+        notifyChanged();
+    }
+
+    public synchronized int deleteDemoNodes() {
+        int deleted;
+        db.beginTransaction();
+        try {
+            deleted = db.delete("nodes", "origin = 'demo'", null);
+            db.delete("positions", "callsign NOT IN (SELECT callsign FROM nodes)", null);
+            db.delete("packets", "origin = 'demo'", null);
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        recentFingerprints.clear();
+        if (deleted > 0) notifyChanged();
+        return deleted;
+    }
+
+    private int scalar(String sql) {
+        try (Cursor c = db.rawQuery(sql, null)) {
+            return c.moveToFirst() ? c.getInt(0) : 0;
+        }
+    }
+
+    private static AprsNode readNode(Cursor c) {
+        AprsNode n = new AprsNode();
+        n.callsign = c.getString(c.getColumnIndexOrThrow("callsign"));
+        n.firstSeen = c.getLong(c.getColumnIndexOrThrow("first_seen"));
+        n.lastSeen = c.getLong(c.getColumnIndexOrThrow("last_seen"));
+        n.lastPositionTime = c.getLong(c.getColumnIndexOrThrow("last_position_time"));
+        n.hasPosition = c.getInt(c.getColumnIndexOrThrow("has_position")) == 1;
+        n.lat = c.isNull(c.getColumnIndexOrThrow("lat")) ? 0 : c.getDouble(c.getColumnIndexOrThrow("lat"));
+        n.lon = c.isNull(c.getColumnIndexOrThrow("lon")) ? 0 : c.getDouble(c.getColumnIndexOrThrow("lon"));
+        n.symbolTable = nullToEmpty(c.getString(c.getColumnIndexOrThrow("symbol_table")));
+        n.symbolCode = nullToEmpty(c.getString(c.getColumnIndexOrThrow("symbol_code")));
+        n.comment = nullToEmpty(c.getString(c.getColumnIndexOrThrow("comment")));
+        n.speedKnots = getNullableDouble(c, "speed_knots");
+        n.course = getNullableDouble(c, "course");
+        n.altitudeMeters = getNullableDouble(c, "altitude_m");
+        n.packetCount = c.getInt(c.getColumnIndexOrThrow("packet_count"));
+        n.role = NodeRole.fromStored(c.getString(c.getColumnIndexOrThrow("role")));
+        n.lastPath = nullToEmpty(c.getString(c.getColumnIndexOrThrow("last_path")));
+        n.origin = nullToEmpty(c.getString(c.getColumnIndexOrThrow("origin")));
+        if (n.origin.isEmpty()) n.origin = "live";
+        return n;
+    }
+
+    private static Double getNullableDouble(Cursor c, String column) {
+        int idx = c.getColumnIndexOrThrow(column);
+        return c.isNull(idx) ? null : c.getDouble(idx);
+    }
+
+    private static String nullToEmpty(String s) {
+        return s == null ? "" : s;
+    }
+}

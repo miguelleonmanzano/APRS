@@ -1,0 +1,51 @@
+package es.aprsnavigator.app.service;
+
+import es.aprsnavigator.app.model.ConnectionSnapshot;
+import es.aprsnavigator.app.model.ParsedPacket;
+import es.aprsnavigator.app.model.TrackerGpsStatus;
+
+/** Fuente de paquetes APRS (tracker Bluetooth, digipeater TCP o demostración). */
+public interface Transport {
+    interface Callback {
+        void onState(ConnectionSnapshot.State state, String detail);
+
+        void onPacket(ParsedPacket packet);
+
+        /**
+         * Aviso de texto del firmware del tracker (evento NUS «evt=log»), por ejemplo
+         * «Acuse (ack) de EA5HIR-10 {18}». Sirve de respaldo cuando la trama del ACK
+         * no llega como evento «evt=rx».
+         */
+        default void onFirmwareLog(String message) {
+        }
+
+        /**
+         * Indicativo propio del tracker conectado y de dónde lo ha sacado la app: estado del
+         * firmware, sus propias transmisiones, el nombre que anuncia, una característica GATT
+         * o la deducción por balizas repetidas (ver {@link es.aprsnavigator.app.data.AppPrefs}).
+         */
+        default void onOwnCallsign(String callsign, String source) {
+        }
+
+        /**
+         * Estado del GPS del tracker recibido por el canal NUS (evento «status», p. ej.
+         * Chirptenna): fijación y número de satélites. Los equipos solo BLE-KISS no lo envían.
+         */
+        default void onTrackerGps(TrackerGpsStatus gps) {
+        }
+    }
+
+    /** Inicia la recepción. No debe bloquear el hilo llamante. */
+    void start(Callback callback);
+
+    /** Cierra la fuente y libera sus recursos. */
+    void close();
+
+    /**
+     * Envía un mensaje APRS de texto al indicativo indicado, si la fuente lo permite.
+     * Por defecto las fuentes son solo de recepción y devuelven false.
+     */
+    default boolean sendMessage(String to, String text) {
+        return false;
+    }
+}

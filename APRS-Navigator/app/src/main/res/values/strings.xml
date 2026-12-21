@@ -1,0 +1,325 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">APRS Navigator</string>
+
+    <!-- Navegación inferior -->
+    <string name="tab_map">Mapa</string>
+    <string name="tab_nodes">Nodos</string>
+    <string name="tab_maps">Mapas</string>
+    <string name="tab_connection">Equipo</string>
+
+    <!-- Mapa -->
+    <string name="search_hint">Buscar indicativo, lugar o coordenadas</string>
+    <string name="map_attribution">© IGN España · Callejero · Mapa offline</string>
+    <string name="map_placeholder_title">Sin mapa offline</string>
+    <string name="map_placeholder_subtitle">Descarga esta zona en «Mapas»</string>
+    <string name="btn_zoom_in">Acercar</string>
+    <string name="btn_zoom_out">Alejar</string>
+    <string name="btn_center">Centrar</string>
+    <string name="btn_clear_search">Borrar búsqueda</string>
+    <string name="btn_connection_status">Estado de la conexión APRS</string>
+    <string name="status_disconnected">Sin conexión APRS</string>
+    <string name="status_disconnected_hint">Conecta tu tracker o prueba la demo</string>
+    <string name="btn_connect">Conectar</string>
+    <string name="btn_disconnect">Desconectar</string>
+    <string name="btn_see_connection">Ver conexión</string>
+    <string name="btn_connection_short">Estado</string>
+    <string name="node_no_position_short">Sin posición</string>
+    <string name="map_demo_prefix">Demo</string>
+    <string name="node_role_unknown">Sin clasificar</string>
+    <string name="btn_follow">Seguir</string>
+    <string name="btn_following">Siguiendo</string>
+    <string name="btn_track">Ruta</string>
+    <string name="btn_track_hide">Ocultar ruta</string>
+    <string name="btn_go_to">Ir a</string>
+    <string name="more_options">Más opciones</string>
+    <string name="sound_toggle_on">Desactivar sonido de avisos</string>
+    <string name="sound_toggle_off">Activar sonido de avisos</string>
+    <string name="sound_enabled_toast">Sonido de avisos activado</string>
+    <string name="sound_disabled_toast">Sonido de avisos desactivado</string>
+
+    <!-- Indicadores de funcionamiento del GPS -->
+    <string name="gps_indicator_aprs">GPS APRS</string>
+    <string name="gps_indicator_mobile">GPS móvil</string>
+    <string name="gps_sats_unknown">–</string>
+    <string name="gps_aprs_ok_unknown">GPS APRS: funcionando; el tracker no informa del número de satélites</string>
+    <plurals name="gps_aprs_ok_sats">
+        <item quantity="one">GPS APRS: funcionando, %1$d satélite</item>
+        <item quantity="other">GPS APRS: funcionando, %1$d satélites</item>
+    </plurals>
+    <string name="gps_aprs_no_fix_unknown">GPS APRS: sin posición</string>
+    <plurals name="gps_aprs_no_fix_sats">
+        <item quantity="one">GPS APRS: sin posición, %1$d satélite</item>
+        <item quantity="other">GPS APRS: sin posición, %1$d satélites</item>
+    </plurals>
+    <plurals name="gps_mobile_ok">
+        <item quantity="one">GPS móvil: funcionando, %1$d satélite</item>
+        <item quantity="other">GPS móvil: funcionando, %1$d satélites</item>
+    </plurals>
+    <plurals name="gps_mobile_no_fix">
+        <item quantity="one">GPS móvil: sin posición, %1$d satélite a la vista</item>
+        <item quantity="other">GPS móvil: sin posición, %1$d satélites a la vista</item>
+    </plurals>
+    <string name="gps_mobile_no_permission">GPS móvil: sin permiso de ubicación. Toca para concederlo.</string>
+    <string name="gps_mobile_approximate">GPS móvil: permiso de ubicación aproximado; activa «Ubicación precisa» para ver los satélites</string>
+    <string name="gps_mobile_disabled">GPS móvil: ubicación desactivada. Toca para activarla.</string>
+    <string name="gps_mobile_permission_settings">Activa «Ubicación precisa» para APRS Navigator en los ajustes de la app</string>
+
+    <!-- Ir a / navegación -->
+    <string name="nav_title">Ir a</string>
+    <string name="nav_goal">Hacia %1$s</string>
+    <string name="nav_direction_line">Rumbo %1$d° %2$s · en línea recta</string>
+    <string name="nav_searching_location">Buscando señal GPS…</string>
+    <string name="nav_no_location_permission">Activa la ubicación para calcular dirección y distancia</string>
+    <string name="nav_permission_button">Permiso</string>
+    <string name="nav_my_location">Tu ubicación: %1$s · ±%2$d m</string>
+    <string name="nav_my_location_no_accuracy">Tu ubicación: %1$s</string>
+    <string name="nav_last_packet">Última trama: %1$s (%2$s)</string>
+    <string name="nav_destination">Destino</string>
+    <string name="nav_straight_line">Distancia en línea recta</string>
+    <string name="nav_target_missing">No se encontró el nodo</string>
+    <string name="nav_gps_waiting_hint">Esperando la primera fijación GPS…</string>
+    <string name="nav_distance_unknown">—</string>
+    <string name="nav_direction_unknown">Sin rumbo todavía</string>
+    <string name="icon_direction">Dirección al destino</string>
+    <string name="icon_back">Volver</string>
+
+    <!-- Navegador de nuestro nodo -->
+    <string name="navigator_title">Navegador</string>
+    <string name="navigator_open_hint">Navegador de nuestro nodo</string>
+    <string name="navigator_entry_no_node">sin nodo propio</string>
+    <string name="navigator_center_hint">Volver a seguir nuestro nodo con vista de 1 km</string>
+    <string name="navigator_subtitle">Nuestro nodo en el mapa</string>
+    <string name="navigator_source_own">Indicativo propio de tu tracker · %1$s</string>
+    <string name="navigator_source_latest">Sin indicativo propio aún: se muestra el tracker con posición más reciente</string>
+
+    <!-- Indicativo propio (nuestro nodo) -->
+    <string name="connection_own_call">Nuestro nodo: %1$s · %2$s</string>
+    <string name="connection_own_call_unknown">Nuestro nodo: aún sin identificar (a la espera del estado o las balizas del tracker)</string>
+    <string name="own_src_status">leído del estado del tracker</string>
+    <string name="own_src_tx">de sus propias transmisiones</string>
+    <string name="own_src_gatt">de la información GATT del equipo</string>
+    <string name="own_src_name">del nombre Bluetooth del equipo</string>
+    <string name="own_src_deducted">deducido de sus balizas (directas y repetidas por un digi)</string>
+    <string name="own_src_stored">recordado para este equipo</string>
+    <string name="own_src_manual">introducido manualmente</string>
+    <string name="tracker_config_title">Configurar tracker</string>
+    <string name="tracker_config_message">Dispositivo: %1$s\n\nIntroduce el indicativo (sin SSID) y el SSID del tracker.</string>
+    <string name="tracker_callsign_hint">Indicativo (ej. EA5KGJ)</string>
+    <string name="tracker_ssid_hint">SSID (ej. 7)</string>
+    <string name="tracker_callsign_required">Introduce un indicativo</string>
+    <string name="tracker_saved">Tracker guardado</string>
+    <string name="ble_selected_own">Indicativo: %1$s</string>
+    <string name="btn_accept">Aceptar</string>
+    <string name="navigator_following">Siguiendo a %1$s</string>
+    <string name="navigator_free_map">Mapa libre · pulsa la mira para volver a seguir</string>
+    <string name="navigator_waiting_position">Esperando la primera posición de %1$s…</string>
+    <string name="navigator_waiting_packets">%1$s aún no ha enviado ninguna trama con coordenadas</string>
+    <string name="navigator_no_nodes">Todavía no hay ningún tracker con posición en este teléfono</string>
+    <string name="navigator_heading">Rumbo %1$d° %2$s</string>
+    <string name="navigator_heading_none">Sin rumbo</string>
+    <string name="navigator_heading_track">dirección según la última trayectoria</string>
+    <string name="navigator_heading_course">rumbo informado por el APRS (sin trayectoria todavía)</string>
+    <string name="navigator_heading_unknown">Falta movimiento (o un rumbo APRS) para orientar la flecha</string>
+    <string name="navigator_route_line">Ruta: %1$s · %2$d puntos · %3$s</string>
+    <string name="navigator_route_empty">Ruta: sin trazado (solo hay una posición)</string>
+    <string name="navigator_duration_minutes">%1$d min</string>
+    <string name="navigator_duration_hours">%1$d h %2$d min</string>
+    <string name="navigator_duration_hours_exact">%1$d h</string>
+    <string name="navigator_duration_now">ahora</string>
+    <string name="navigator_view_line">Vista: ≈ %1$s de anchura · zoom %2$s</string>
+    <string name="navigator_coverage_full">Cartografía offline de la zona: hasta zoom %1$d</string>
+    <string name="navigator_coverage_scaled">Cartografía offline: zoom %1$d · la vista se amplía desde ahí (descarga más detalle en «Mapas»)</string>
+    <string name="navigator_coverage_none">Sin cartografía offline en esta zona · descárgala en «Mapas»</string>
+    <string name="navigator_note">La flecha es tu tracker y apunta en la dirección de avance calculada con sus últimos desplazamientos. El mapa se centra en él; arrastra para moverte y usa la mira para volver.\nDesde esta pantalla no se transmite nada: solo se reciben las balizas del tracker.</string>
+    <string name="navigator_no_position_toast">Nuestro nodo aún no tiene posición</string>
+    <string name="navigator_speed">%1$s km/h</string>
+    <string name="navigator_altitude"> · alt. %1$d m</string>
+
+    <!-- Filtro por antigüedad de nodos -->
+    <string name="node_filter_title">Mostrar nodos de las últimas:</string>
+    <string name="node_age_1h">1 hora</string>
+    <string name="node_age_3h">3 horas</string>
+    <string name="node_age_6h">6 horas</string>
+    <string name="node_age_12h">12 horas</string>
+    <string name="node_age_24h">24 horas</string>
+    <string name="node_age_48h">48 horas</string>
+    <string name="node_age_7d">7 días</string>
+    <string name="node_filter_changed">Mostrando nodos de las últimas %1$s</string>
+    <string name="nodes_empty_window_title">Sin nodos recientes</string>
+    <string name="nodes_empty_window_hint">Solo se muestran nodos de las últimas %1$s. Puedes cambiar el intervalo en el menú ⋮.</string>
+    <string name="last_packet_time">Última trama: %1$s</string>
+    <string name="last_time_yesterday">ayer %1$s</string>
+    <string name="node_last_packet_stats">Última trama: %1$s (%2$s) · %3$d paquetes</string>
+    <string name="nav_route_note">Distancia y rumbo en línea recta hasta la última posición conocida del nodo.</string>
+    <string name="nav_query_pending">Consulta de posición ?APRSP a %1$s: se enviará cada 5 min mientras esta pantalla esté abierta.</string>
+    <string name="nav_query_sent">Consulta de posición ?APRSP a %1$s enviada al tracker (%2$s) · se repite cada 5 min.</string>
+    <string name="nav_query_failed">No se pudo enviar ?APRSP a %1$s (sin conexión con el tracker) · se reintentará cada 5 min.</string>
+    <string name="close">Cerrar</string>
+    <string name="search_kind_node">Nodo APRS</string>
+    <string name="search_kind_place">Lugar · provincia</string>
+    <string name="search_kind_coords">Coordenadas</string>
+
+    <!-- Nodos -->
+    <string name="nodes_title">Nodos APRS</string>
+    <string name="nodes_search_hint">Filtrar por indicativo o comentario</string>
+    <string name="chip_all">Todos</string>
+    <string name="chip_trackers">Trackers</string>
+    <string name="chip_digis">Digipeaters</string>
+    <string name="chip_fixed">Fijos</string>
+    <string name="nodes_empty_title">Aún no hay nodos</string>
+    <string name="nodes_empty_hint">Los nodos aparecerán aquí en cuanto se reciba su primer paquete APRS.</string>
+    <string name="nodes_no_matches_title">Sin coincidencias</string>
+    <string name="nodes_no_matches_hint">Prueba con otro indicativo o cambia el filtro.</string>
+    <string name="node_no_position">Sin posición · solo paquetes</string>
+    <string name="node_demo">DEMO</string>
+    <string name="node_last_seen_now">ahora mismo</string>
+
+    <!-- Mapas -->
+    <string name="maps_title">Mapas offline</string>
+    <string name="maps_subtitle">Elige qué zonas guardar en el teléfono. Para navegar no se usa internet.</string>
+    <string name="maps_storage_title">Almacenamiento de mapas</string>
+    <string name="maps_attribution">Cartografía: © Instituto Geográfico Nacional de España (IGN) · Callejero</string>
+    <string name="maps_downloading">Descargando mapa</string>
+    <string name="btn_cancel">Cancelar</string>
+    <string name="visible_zone_title">Zona visible del mapa</string>
+    <string name="visible_zone_hint">Mueve y amplía el mapa en la pestaña «Mapa» para encuadrar la zona. Se guardará el encuadre actual. Para calles, amplía primero a la ciudad.</string>
+    <string name="visible_zone_zoom_label">Detalle máximo</string>
+    <string name="zoom_14">Hasta z14</string>
+    <string name="zoom_16">Hasta z16</string>
+    <string name="zoom_17">Hasta z17</string>
+    <string name="btn_download_visible">Descargar zona visible</string>
+    <string name="provinces_title">Provincias de España</string>
+    <string name="provinces_hint">Toca una provincia para guardarla con más detalle. Albacete ya está incluida.</string>
+    <string name="saved_regions_title">Zonas guardadas</string>
+    <string name="saved_regions_empty">Solo está incluida la provincia de Albacete. Las zonas que descargues aparecerán aquí.</string>
+    <string name="region_included">Incluida</string>
+    <string name="region_downloaded">Descargada</string>
+    <string name="region_pending">Sin descargar</string>
+    <string name="btn_delete_region">Borrar zona</string>
+    <string name="btn_download_region">Descargar</string>
+    <string name="dialog_download_title">Descargar provincia</string>
+    <string name="dialog_zoom_basic">Básico · hasta zoom 14</string>
+    <string name="dialog_zoom_detail">Detalle · hasta zoom 15</string>
+    <string name="dialog_zoom_streets">Calles · hasta zoom 16</string>
+    <string name="dialog_zoom_max">Máximo · hasta zoom 17</string>
+    <string name="dialog_warning_large">Descarga grande. Se recomienda hacerlo con WiFi y el teléfono cargando.</string>
+    <string name="dialog_too_large">Demasiado grande para una sola descarga (máximo %1$s teselas). Elige menos detalle o descarga la zona por partes desde «Zona visible».</string>
+    <string name="zone_too_large">Zona demasiado grande (máximo %1$s teselas). Amplía el mapa o elige menos detalle.</string>
+    <string name="dialog_delete_title">Borrar zona</string>
+    <string name="dialog_delete_message">Se eliminarán las teselas de «%1$s» que no usen otras zonas. La provincia de Albacete incluida no se borra nunca.</string>
+    <string name="btn_delete">Borrar</string>
+    <string name="maps_init_error">No se pudo inicializar la base de mapas: %1$s</string>
+    <string name="dialog_visible_title">Descargar zona visible</string>
+    <string name="dialog_visible_message">Se descargarán las teselas del encuadre actual entre los zoom %1$d y %2$d.\n\n≈ %3$s teselas · ≈ %4$s\n\n%5$s</string>
+    <string name="download_incomplete_title">Descarga incompleta</string>
+    <string name="zone_downloaded">Zona descargada: %1$s</string>
+    <string name="download_already_running">Ya hay una descarga en curso. Espera o cancélala.</string>
+    <string name="download_not_started">No se pudo iniciar la descarga</string>
+    <string name="visible_zone_current">Encuadre actual: %1$s · %2$s\nZoom %3$.1f · %4$s × %5$s</string>
+    <string name="button_ok">Aceptar</string>
+
+    <!-- Conexión -->
+    <string name="tracker_gps_title">GPS del tracker</string>
+    <string name="tracker_gps_sats">Satélites: %1$d</string>
+    <string name="tracker_gps_sats_unknown">Satélites: sin datos</string>
+    <string name="tracker_gps_beacon_ready">Baliza: preparado (hay posición GPS)</string>
+    <string name="tracker_gps_beacon_waiting">Baliza: no preparado (esperando posición GPS)</string>
+    <string name="tracker_gps_beacon_unknown">Baliza: sin datos</string>
+    <string name="tracker_gps_hint_disconnected">Conecta el tracker para ver su estado GPS.</string>
+    <string name="tracker_gps_hint_no_data">El tracker no está enviando su estado GPS. En LoRa APRS Tracker 4.0.2 o posterior, activa «Send GPS NMEA sentences» en el apartado Bluetooth de su configuración web.</string>
+    <string name="connection_title">Conexión APRS</string>
+    <string name="connection_subtitle">Solo escucha al tracker o digipeater. La única transmisión es la consulta de posición ?APRSP cada 5 min mientras usas «Ir a».</string>
+    <string name="connection_state_disconnected">Desconectado</string>
+    <string name="connection_state_connecting">Conectando…</string>
+    <string name="connection_state_connected">Conectado</string>
+    <string name="connection_state_reconnecting">Reconectando…</string>
+    <string name="connection_state_error">Error de conexión</string>
+    <string name="source_title">Fuente de datos</string>
+    <string name="source_spp">Bluetooth SPP · tracker APRS</string>
+    <string name="source_ble">Bluetooth LE · tracker con UART</string>
+    <string name="source_tcp">Red local TCP · digipeater o iGate</string>
+    <string name="source_demo">Demostración · tráfico simulado en Albacete</string>
+    <string name="spp_label">Dispositivo emparejado</string>
+    <string name="spp_none">Ningún dispositivo seleccionado</string>
+    <string name="spp_select_hint">Selecciona un dispositivo…</string>
+    <string name="spp_permission_hint">Concede permiso de Bluetooth para ver los dispositivos emparejados</string>
+    <string name="connection_detail_idle">Elige una fuente y pulsa Conectar.</string>
+    <string name="connection_status_line">%1$s · %2$s</string>
+    <string name="connection_packets_and_nodes">%1$d paquetes recibidos · %2$d nodos (%3$d con posición)</string>
+    <string name="nodes_cleared_demo">Nodos de demostración borrados: %1$d</string>
+    <string name="nodes_cleared_all">Base de nodos borrada</string>
+    <string name="ble_scan_title_progress">Dispositivos Bluetooth LE · Buscando…</string>
+    <string name="spp_hint">Empareja el tracker en los Ajustes de Bluetooth de Android y selecciónalo aquí. Se usa el perfil SPP (RFCOMM) y solo se reciben datos.</string>
+    <string name="btn_spp_pair">Emparejar en Ajustes de Bluetooth</string>
+    <string name="ble_none">Ningún dispositivo BLE seleccionado</string>
+    <string name="btn_ble_scan">Buscar dispositivos BLE</string>
+    <string name="ble_hint">Busca trackers con UART virtual (Nordic UART, HM-10 u otras características notificables).</string>
+    <string name="ble_scan_title">Dispositivos Bluetooth LE</string>
+    <string name="ble_scanning">Buscando…</string>
+    <string name="ble_scan_none">No se encontraron dispositivos LE</string>
+    <string name="tcp_host_hint">IP o nombre (ej. 192.168.1.50)</string>
+    <string name="tcp_port_hint">Puerto</string>
+    <string name="tcp_hint">Para alimentarse de un digipeater o iGate de la red local que exponga el flujo APRS por TCP (texto TNC2, KISS o NMEA). No se transmite nada.</string>
+    <string name="demo_hint">Genera estaciones, digipeaters y trackers simulados alrededor de Albacete para probar la app sin hardware ni internet. Los nodos de demostración se marcan como DEMO.</string>
+    <string name="switch_auto_reconnect">Reconectar automáticamente</string>
+    <string name="switch_auto_follow">Centrar el mapa en mi estación</string>
+    <string name="activity_title">Actividad reciente</string>
+    <string name="activity_empty">Todavía no hay actividad. Conecta una fuente para ver los paquetes recibidos.</string>
+    <string name="data_title">Datos</string>
+    <string name="btn_clear_demo">Borrar nodos de demostración</string>
+    <string name="btn_clear_all">Borrar todos los nodos</string>
+    <string name="data_hint">La base de nodos y el historial de posiciones se guardan solo en este teléfono.</string>
+    <string name="dialog_clear_all_title">Borrar todos los nodos</string>
+    <string name="dialog_clear_all_message">Se eliminarán todos los nodos, su historial de posiciones y el registro de paquetes. Esta acción no se puede deshacer.</string>
+    <string name="dialog_clear_demo_title">Borrar nodos de demostración</string>
+    <string name="dialog_clear_demo_message">Se eliminarán los nodos EA5DEMO y su historial. Si la fuente de demostración sigue conectada, volverán a aparecer.</string>
+
+    <!-- Permisos y avisos -->
+    <string name="permission_bluetooth_required">Se necesita permiso de Bluetooth para usar esta fuente.</string>
+    <string name="permission_scan_required">Se necesita permiso de búsqueda Bluetooth para escanear dispositivos LE.</string>
+    <string name="permission_denied">Permiso denegado. La conexión no se ha iniciado.</string>
+    <string name="bluetooth_enable_title">Activar Bluetooth</string>
+    <string name="bluetooth_enable_message">El Bluetooth está desactivado. ¿Quieres activarlo?</string>
+    <string name="bluetooth_enable_confirm">Activar</string>
+    <string name="spp_no_devices">No hay dispositivos emparejados. Empareja primero el tracker en los Ajustes de Android.</string>
+    <string name="spp_pair_opened">Empareja el tracker en Ajustes y vuelve a esta pantalla.</string>
+    <string name="location_services_hint">Activa la ubicación del sistema para poder escanear dispositivos Bluetooth LE en esta versión de Android.</string>
+    <string name="ble_scan_error">Error al buscar: %1$s</string>
+    <string name="node_not_found">No se encontró el nodo %1$s</string>
+
+    <!-- Formatos -->
+    <string name="nodes_summary">%1$d nodos · %2$d con posición</string>
+    <string name="nodes_summary_filtered">%1$d de %2$d nodos</string>
+    <string name="map_zone_estimate">≈ %1$s teselas · ≈ %2$s</string>
+    <string name="map_zone_estimate_exact">%1$s teselas · ≈ %2$s</string>
+    <string name="download_progress_detail">%1$s / %2$s teselas (%3$d%%) · %4$s</string>
+    <string name="download_finished_error">No se pudieron descargar %1$d teselas. Pulsa de nuevo para reanudar.</string>
+    <string name="download_canceled">Descarga cancelada. Las teselas ya guardadas se conservan.</string>
+    <string name="storage_summary">%1$s guardados · %2$s teselas · %3$s</string>
+    <plurals name="zones_count">
+        <item quantity="one">%d zona</item>
+        <item quantity="other">%d zonas</item>
+    </plurals>
+    <string name="province_bbox">%1$.2f° a %2$.2f° N · %3$.2f° a %4$.2f° de longitud</string>
+    <string name="province_included_status">Incluida · zoom 7–13</string>
+    <string name="province_downloaded_status">Descargada · hasta zoom %1$d</string>
+    <string name="province_pending_status">Sin descargar</string>
+    <string name="region_status_included">Incluida al instalar</string>
+    <string name="region_status_download">Descargada</string>
+    <string name="region_zoom_range">Zoom %1$d–%2$d</string>
+    <string name="region_details">%1$s · %2$s · ≈ %3$s</string>
+    <string name="node_last_seen_seconds">hace %1$d s</string>
+    <string name="node_last_seen_minutes">hace %1$d min</string>
+    <string name="node_last_seen_hours">hace %1$d h</string>
+    <string name="node_last_seen_days">hace %1$d d</string>
+    <string name="node_stats_line">%1$s · %2$s · %3$d paquetes</string>
+    <string name="node_motion_line">%1$s km/h · rumbo %2$d° %3$s</string>
+    <string name="node_altitude_line">%1$s · altitud %2$d m</string>
+    <string name="connection_stats_connected">%1$d paquetes recibidos · %2$s</string>
+    <string name="connection_packets_only">%1$d paquetes recibidos</string>
+    <string name="connection_summary_nodes">%1$d nodos · %2$d con posición</string>
+    <string name="coordinates_dms">%1$s, %2$s</string>
+    <string name="zone_name_visible">Zona visible %1$s</string>
+    <string name="search_suggestion_coords">%1$.5f, %2$.5f</string>
+</resources>

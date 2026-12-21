@@ -27,7 +27,7 @@ public class AprsSoundRulesTest {
     public void otherTransmissionsAreSilent() {
         assertEquals(AprsSoundRules.Sound.NONE, AprsSoundRules.forTransmission("ack", false));
         assertEquals(AprsSoundRules.Sound.NONE, AprsSoundRules.forTransmission("digi", false));
-        assertEquals(AprsSoundRules.Sound.NONE, AprsSoundRules.forTransmission("msg", false));
+        assertEquals(AprsSoundRules.Sound.TX_BEACON_SHORT, AprsSoundRules.forTransmission("msg", false));
         assertEquals(AprsSoundRules.Sound.NONE, AprsSoundRules.forTransmission("telem", false));
         assertEquals(AprsSoundRules.Sound.NONE, AprsSoundRules.forTransmission("", false));
     }

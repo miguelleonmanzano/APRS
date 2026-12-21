@@ -66,11 +66,11 @@
 
                 <ImageView
                     android:id="@+id/nav_direction_icon"
-                    android:layout_width="52dp"
-                    android:layout_height="52dp"
+                    android:layout_width="76dp"
+                    android:layout_height="76dp"
                     android:background="@drawable/bg_circle_primary"
                     android:contentDescription="@string/icon_direction"
-                    android:padding="11dp"
+                    android:padding="14dp"
                     android:src="@drawable/ic_navigation"
                     app:tint="@color/white" />
 
@@ -114,6 +114,15 @@
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
 
+    <es.aprsnavigator.app.ui.GpsIndicatorsView
+        android:id="@+id/nav_indicators"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_marginTop="8dp"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/nav_top_bar" />
+
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/nav_controls"
         android:layout_width="wrap_content"
@@ -124,7 +133,7 @@
         app:cardCornerRadius="14dp"
         app:cardElevation="5dp"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/nav_top_bar"
+        app:layout_constraintTop_toBottomOf="@id/nav_indicators"
         app:strokeWidth="0dp">
 
         <LinearLayout
@@ -212,113 +221,95 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="14dp">
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp">
 
             <LinearLayout
+                android:id="@+id/nav_summary"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:background="?attr/selectableItemBackground"
                 android:gravity="center_vertical"
+                android:minHeight="32dp"
                 android:orientation="horizontal">
 
-                <LinearLayout
+                <TextView
+                    android:id="@+id/nav_target_callsign"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/on_surface"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/nav_target_role"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
                     android:layout_weight="1"
-                    android:orientation="vertical">
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:textColor="@color/on_surface_variant"
+                    android:textSize="11sp" />
 
-                    <TextView
-                        android:id="@+id/nav_target_callsign"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:textColor="@color/on_surface"
-                        android:textSize="18sp"
-                        android:textStyle="bold" />
-
-                    <TextView
-                        android:id="@+id/nav_target_role"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginTop="1dp"
-                        android:textColor="@color/on_surface_variant"
-                        android:textSize="12sp" />
-                </LinearLayout>
+                <TextView
+                    android:id="@+id/nav_expand"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="8dp"
+                    android:textColor="@color/primary"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
             </LinearLayout>
 
-            <TextView
-                android:id="@+id/nav_target_coords"
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btn_nav_permission"
+                style="@style/Widget.Aprs.Button.Tonal"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="5dp"
-                android:textColor="@color/on_surface"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/nav_target_last"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:textColor="@color/primary"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-
-            <TextView
-                android:id="@+id/nav_target_comment"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
-                android:ellipsize="end"
-                android:maxLines="2"
-                android:textColor="@color/on_surface_variant"
-                android:textSize="12sp" />
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:layout_marginBottom="8dp"
-                android:layout_marginTop="8dp"
-                android:background="@color/outline_variant" />
+                android:text="@string/nav_permission_button"
+                android:visibility="gone" />
 
             <LinearLayout
+                android:id="@+id/nav_details"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="vertical"
+                android:visibility="gone">
 
-                <ImageView
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:contentDescription="@null"
-                    android:src="@drawable/ic_my_location"
-                    app:tint="@color/primary" />
+                <TextView
+                    android:id="@+id/nav_target_coords"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/on_surface"
+                    android:textSize="11sp" />
+
+                <TextView
+                    android:id="@+id/nav_target_comment"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/on_surface_variant"
+                    android:textSize="11sp"
+                    android:ellipsize="end"
+                    android:maxLines="1" />
 
                 <TextView
                     android:id="@+id/nav_my_location"
-                    android:layout_width="0dp"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:text="@string/nav_searching_location"
                     android:textColor="@color/on_surface_variant"
-                    android:textSize="12sp" />
+                    android:textSize="11sp"
+                    android:text="@string/nav_searching_location" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btn_nav_permission"
-                    style="@style/Widget.Aprs.Button.Tonal"
-                    android:layout_width="wrap_content"
+                <TextView
+                    android:id="@+id/nav_query_status"
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:text="@string/nav_permission_button"
-                    android:visibility="gone" />
+                    android:textColor="@color/on_surface_variant"
+                    android:textSize="11sp" />
             </LinearLayout>
-
-            <TextView
-                android:id="@+id/nav_query_status"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:lineSpacingExtra="1dp"
-                android:textColor="@color/on_surface_variant"
-                android:textSize="11sp" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 </androidx.constraintlayout.widget.ConstraintLayout>

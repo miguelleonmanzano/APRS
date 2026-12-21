@@ -46,6 +46,8 @@ public final class AprsSoundRules {
         String kind = trackerTxKind == null ? "" : trackerTxKind.trim();
         if ("beacon".equalsIgnoreCase(kind)) return Sound.TX_BEACON_SHORT;
         if (positionQueryMessage) return Sound.TX_QUERY_LONG;
+        // Mensaje de texto del usuario (también cada reintento): ping agudo corto.
+        if ("msg".equalsIgnoreCase(kind)) return Sound.TX_BEACON_SHORT;
         return Sound.NONE;
     }
 

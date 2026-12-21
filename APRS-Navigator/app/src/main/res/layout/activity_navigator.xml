@@ -124,6 +124,15 @@
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
 
+    <es.aprsnavigator.app.ui.GpsIndicatorsView
+        android:id="@+id/navigator_indicators"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_marginTop="8dp"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/navigator_top_bar" />
+
     <com.google.android.material.card.MaterialCardView
         android:id="@+id/navigator_controls"
         android:layout_width="wrap_content"
@@ -134,7 +143,7 @@
         app:cardCornerRadius="14dp"
         app:cardElevation="5dp"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/navigator_top_bar"
+        app:layout_constraintTop_toBottomOf="@id/navigator_indicators"
         app:strokeWidth="0dp">
 
         <LinearLayout
@@ -200,102 +209,6 @@
         android:text="@string/map_attribution"
         android:textColor="@color/on_surface_variant"
         android:textSize="10sp"
-        app:layout_constraintBottom_toTopOf="@id/navigator_bottom_card"
-        app:layout_constraintStart_toStartOf="parent" />
-
-    <com.google.android.material.card.MaterialCardView
-        android:id="@+id/navigator_bottom_card"
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_marginBottom="10dp"
-        android:layout_marginEnd="10dp"
-        android:layout_marginStart="10dp"
-        app:cardBackgroundColor="@color/surface"
-        app:cardCornerRadius="18dp"
-        app:cardElevation="8dp"
         app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintStart_toStartOf="parent"
-        app:strokeWidth="0dp">
-
-        <LinearLayout
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:padding="14dp">
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <View
-                    android:id="@+id/navigator_state_dot"
-                    android:layout_width="10dp"
-                    android:layout_height="10dp"
-                    android:background="@drawable/bg_circle" />
-
-                <TextView
-                    android:id="@+id/navigator_state"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="9dp"
-                    android:layout_weight="1"
-                    android:textColor="@color/on_surface"
-                    android:textSize="15sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
-
-            <TextView
-                android:id="@+id/navigator_source_note"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:textColor="@color/on_surface_variant"
-                android:textSize="11sp" />
-
-            <TextView
-                android:id="@+id/navigator_position"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:textColor="@color/on_surface"
-                android:textSize="13sp" />
-
-            <TextView
-                android:id="@+id/navigator_route"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:textColor="@color/on_surface_variant"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/navigator_view"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:textColor="@color/on_surface_variant"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/navigator_coverage"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
-                android:textColor="@color/status_amber"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/navigator_note"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="8dp"
-                android:lineSpacingExtra="1dp"
-                android:text="@string/navigator_note"
-                android:textColor="@color/on_surface_variant"
-                android:textSize="11sp" />
-        </LinearLayout>
-    </com.google.android.material.card.MaterialCardView>
+        app:layout_constraintStart_toStartOf="parent" />
 </androidx.constraintlayout.widget.ConstraintLayout>

@@ -4,7 +4,6 @@ import android.Manifest;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.content.res.Resources;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
@@ -19,6 +18,7 @@ import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.FrameLayout;
+import android.widget.PopupMenu;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
@@ -39,7 +39,9 @@ import java.util.List;
 import java.util.Locale;
 
 import es.aprsnavigator.app.AprsApp;
+import es.aprsnavigator.app.data.MessageRepository;
 import es.aprsnavigator.app.R;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import es.aprsnavigator.app.aprs.GeoUtils;
 import es.aprsnavigator.app.data.AppPrefs;
 import es.aprsnavigator.app.data.NodeRepository;
@@ -50,8 +52,6 @@ import es.aprsnavigator.app.map.OfflineTileArray;
 import es.aprsnavigator.app.model.AprsNode;
 import es.aprsnavigator.app.model.AprsPosition;
 import es.aprsnavigator.app.model.ConnectionSnapshot;
-import es.aprsnavigator.app.model.GpsIndicatorState;
-import es.aprsnavigator.app.model.GpsStatusLogic;
 import es.aprsnavigator.app.model.NodeRole;
 import es.aprsnavigator.app.model.Province;
 import es.aprsnavigator.app.service.ConnectionController;
@@ -75,9 +75,10 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
     private NodeRepository repository;
     private OfflineMapManager mapManager;
     private ConnectionController controller;
+    private MessageRepository messageRepository;
+    private final MessageRepository.Listener messagesListener = this::updateUnreadCount;
     private MapView mapView;
     private NodeOverlay nodeOverlay;
-    private SearchAdapter searchAdapter;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<AprsNode> allNodes = new ArrayList<>();
     private final List<AprsPosition> emptyTrack = new ArrayList<>();
@@ -93,30 +94,16 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
     private String framedPosition = "";
     private float touchDownX;
     private float touchDownY;
-    private MobileGpsMonitor mobileGps;
     private boolean requestedLocationPermission;
     private boolean permissionRequestInFlight;
     private boolean userInitiatedPermissionRequest;
 
     private final Runnable refreshRunnable = this::refreshData;
-    private final MobileGpsMonitor.Listener mobileGpsListener = this::updateGpsIndicators;
-    /** Reevalúa cada segundo los indicadores GPS (caducidad de fijación y de estado del tracker). */
-    private final Runnable gpsTickRunnable = new Runnable() {
-        @Override
-        public void run() {
-            updateGpsIndicators();
-            handler.postDelayed(this, 1000L);
-        }
-    };
-
     private final ActivityResultLauncher<String[]> locationPermissionLauncher =
             registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(), result -> {
                 permissionRequestInFlight = false;
                 if (!isAdded()) return;
-                if (mobileGps != null && isResumed() && !isHidden()) {
-                    mobileGps.start(mobileGpsListener);
-                }
-                updateGpsIndicators();
+                if (binding != null) binding.gpsIndicators.restartGps();
                 boolean fine = ContextCompat.checkSelfPermission(requireContext(),
                         Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
                 boolean coarse = ContextCompat.checkSelfPermission(requireContext(),
@@ -155,8 +142,6 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         @Override
         public void onConnectionChanged(ConnectionSnapshot snapshot) {
             if (binding == null) return;
-            updateConnectionUi(snapshot);
-            updateGpsIndicators();
             // El número de nodos cambia con cada paquete; refrescar de forma diferida.
             scheduleRefresh();
         }
@@ -174,7 +159,7 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         repository = app.getNodeRepository();
         mapManager = app.getMapManager();
         controller = app.getConnectionController();
-        mobileGps = new MobileGpsMonitor(requireContext().getApplicationContext());
+        messageRepository = app.getMessageRepository();
     }
 
     @Nullable
@@ -188,10 +173,9 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         setupMap();
-        setupSearch();
         setupButtons();
-        updateConnectionUi(controller.getSnapshot());
-        updateGpsIndicators();
+        messageRepository.addListener(messagesListener);
+        updateUnreadCount();
         refreshData();
     }
 
@@ -205,6 +189,18 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         nodeOverlay = new NodeOverlay(ctx);
         nodeOverlay.setListener(this);
         mapView.getOverlays().add(nodeOverlay);
+        // Se añade la última para que reciba los toques antes que las estaciones.
+        mapView.getOverlays().add(new PinOverlay(ctx, new PinOverlay.Listener() {
+            @Override
+            public void onPinPlaced() {
+                onUserMovedMap();
+            }
+
+            @Override
+            public void onGoToPin(double lat, double lon) {
+                launchNavigationToPin(lat, lon);
+            }
+        }));
 
         // Al arrastrar el mapa se pausa el seguimiento automático.
         mapView.setOnTouchListener((v, event) -> {
@@ -219,10 +215,6 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
             } else if (action == MotionEvent.ACTION_DOWN) {
                 touchDownX = event.getX();
                 touchDownY = event.getY();
-                View focused = requireActivity().getCurrentFocus();
-                if (focused == binding.searchInput) {
-                    hideSearchKeyboard();
-                }
             }
             return false;
         });
@@ -263,15 +255,20 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         binding.btnZoomIn.setOnClickListener(v -> mapView.getController().zoomIn());
         binding.btnZoomOut.setOnClickListener(v -> mapView.getController().zoomOut());
         binding.btnCenter.setOnClickListener(v -> onCenterClicked());
-        binding.btnConnectionStatus.setOnClickListener(v -> openConnectionTab());
-        binding.btnBottomConnect.setOnClickListener(v -> openConnectionTab());
         binding.btnCloseNode.setOnClickListener(v -> clearSelection());
         binding.btnFollow.setOnClickListener(v -> toggleFollow());
         binding.btnTrack.setOnClickListener(v -> toggleTrack());
         binding.btnNavigate.setOnClickListener(v -> launchNavigation());
-        binding.navigatorEntry.setOnClickListener(v -> openNavigator());
-        binding.btnMapMenu.setOnClickListener(v -> NodeFilterMenu.show(requireContext(), v, repository));
-        binding.gpsIndicators.setOnAprsClickListener(v -> openConnectionTab());
+        binding.btnMessage.setOnClickListener(v -> {
+            if (selectedCallsign != null) ((MainActivity) requireActivity()).openChat(selectedCallsign);
+        });
+        binding.btnMenuMore.setOnClickListener(this::showMainMenu);
+        binding.btnMenuNavigate.setOnClickListener(v -> openNavigator());
+        binding.btnMenuGo.setOnClickListener(v -> chooseDestination());
+        binding.btnMenuMessages.setOnClickListener(
+                v -> ((MainActivity) requireActivity()).openTab(R.id.nav_messages));
+        binding.gpsIndicators.setOnAprsClickListener(v -> onTrackerGpsClicked());
+        binding.gpsIndicators.setOnBluetoothClickListener(v -> openConnectionTab());
         binding.gpsIndicators.setOnMobileClickListener(v -> onMobileGpsClicked());
         binding.btnSoundToggle.setOnClickListener(v -> {
             boolean enabled = !AppPrefs.isSoundEnabled(requireContext());
@@ -281,6 +278,21 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
                     Toast.LENGTH_SHORT).show();
         });
         updateSoundToggle();
+    }
+
+    /** Si el tracker no manda el dato de satélites, se explica cómo conseguirlo. */
+    private void onTrackerGpsClicked() {
+        ConnectionSnapshot s = ((AprsApp) requireActivity().getApplication())
+                .getConnectionController().getSnapshot();
+        if (!s.isConnected() || s.trackerGpsHasStatus) {
+            openConnectionTab();
+            return;
+        }
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.gps_aprs_no_sats_title)
+                .setMessage(R.string.gps_aprs_no_sats_message)
+                .setPositiveButton(android.R.string.ok, null)
+                .show();
     }
 
     private void updateSoundToggle() {
@@ -300,18 +312,47 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         startActivity(intent);
     }
 
+    private void launchNavigationToPin(double lat, double lon) {
+        Intent intent = new Intent(requireContext(), NavigationActivity.class);
+        intent.putExtra(NavigationActivity.EXTRA_LAT, lat);
+        intent.putExtra(NavigationActivity.EXTRA_LON, lon);
+        startActivity(intent);
+    }
+
+    private void showMainMenu(View anchor) {
+        PopupMenu menu = new PopupMenu(requireContext(), anchor);
+        menu.inflate(R.menu.main_menu);
+        menu.setOnMenuItemClickListener(item -> {
+            ((MainActivity) requireActivity()).openTab(item.getItemId());
+            return true;
+        });
+        menu.show();
+    }
+
+    private void updateUnreadCount() {
+        if (binding == null) return;
+        int unread = messageRepository.unreadCount();
+        binding.btnMenuMessages.setText(unread == 0 ? getString(R.string.tab_messages)
+                : getString(R.string.menu_messages_unread, unread));
+    }
+
+    /** «Ir a» desde el menú: primero se elige la estación de destino. */
+    private void chooseDestination() {
+        String own = controller.getOwnCallsign().trim();
+        List<AprsNode> stations = new ArrayList<>(repository.getAllNodes());
+        stations.removeIf(n -> !n.isPositioned() || n.callsign.equalsIgnoreCase(own));
+        StationPicker.show(requireContext(), R.string.picker_go_title, stations, false, callsign -> {
+            Intent intent = new Intent(requireContext(), NavigationActivity.class);
+            intent.putExtra(NavigationActivity.EXTRA_CALLSIGN, callsign);
+            startActivity(intent);
+        });
+    }
+
     /** Navegador de nuestro nodo: sigue al tracker propio y dibuja su ruta. */
     private void openNavigator() {
         startActivity(new Intent(requireContext(), NavigatorActivity.class));
     }
 
-    /** El botón del navegador muestra el indicativo propio averiguado para el equipo activo. */
-    private void updateNavigatorEntry() {
-        if (binding == null) return;
-        String own = controller.getOwnCallsign().trim().toUpperCase(Locale.ROOT);
-        binding.navigatorEntryCallsign.setText(own.isEmpty()
-                ? getString(R.string.navigator_entry_no_node) : own);
-    }
 
     private void openConnectionTab() {
         if (getActivity() instanceof MainActivity) {
@@ -324,7 +365,8 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
     // ------------------------------------------------------------------
 
     private void onMobileGpsClicked() {
-        if (mobileGps == null || binding == null) return;
+        if (binding == null) return;
+        MobileGpsMonitor mobileGps = binding.gpsIndicators.mobileGps();
         if (!mobileGps.hasPermission()) {
             if (mobileGps.hasApproximatePermissionOnly()) {
                 // Solo ubicación aproximada: el sistema no volverá a mostrar el diálogo;
@@ -352,15 +394,7 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
             }
             return;
         }
-        Toast.makeText(requireContext(), mobileGpsDescription(mobileGps.getState()), Toast.LENGTH_SHORT).show();
-    }
-
-    private void updateGpsIndicators() {
-        if (binding == null || mobileGps == null) return;
-        GpsIndicatorState aprs = GpsStatusLogic.tracker(controller.getSnapshot(), System.currentTimeMillis());
-        GpsIndicatorState mobile = mobileGps.getState();
-        binding.gpsIndicators.bindAprs(aprs, trackerGpsDescription(aprs));
-        binding.gpsIndicators.bindMobile(mobile, mobileGpsDescription(mobile));
+        Toast.makeText(requireContext(), binding.gpsIndicators.mobileGpsDescription(mobileGps.getState()), Toast.LENGTH_SHORT).show();
     }
 
     private boolean hasRequestedLocationPermission() {
@@ -386,7 +420,8 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
      * una sola vez (se recuerda en preferencias) y sin volver a insistir si se deniega.
      */
     private void maybeAutoRequestLocationPermission() {
-        if (mobileGps == null || binding == null || !isAdded()) return;
+        if (binding == null || !isAdded()) return;
+        MobileGpsMonitor mobileGps = binding.gpsIndicators.mobileGps();
         if (mobileGps.hasPermission() || mobileGps.hasApproximatePermissionOnly()) return;
         if (hasRequestedLocationPermission()) return;
         requestLocationPermission(false);
@@ -400,181 +435,6 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         } catch (Exception ignored) {
             // sin pantalla de ajustes de la aplicación
         }
-    }
-
-    private CharSequence trackerGpsDescription(GpsIndicatorState state) {
-        Resources res = getResources();
-        if (state.ok) {
-            return state.hasSatellites()
-                    ? res.getQuantityString(R.plurals.gps_aprs_ok_sats, state.satellites, state.satellites)
-                    : getString(R.string.gps_aprs_ok_unknown);
-        }
-        return state.hasSatellites()
-                ? res.getQuantityString(R.plurals.gps_aprs_no_fix_sats, state.satellites, state.satellites)
-                : getString(R.string.gps_aprs_no_fix_unknown);
-    }
-
-    private CharSequence mobileGpsDescription(GpsIndicatorState state) {
-        if (mobileGps != null && mobileGps.hasApproximatePermissionOnly()) {
-            return getString(R.string.gps_mobile_approximate);
-        }
-        if (mobileGps != null && !mobileGps.hasPermission()) {
-            return getString(R.string.gps_mobile_no_permission);
-        }
-        if (mobileGps != null && !mobileGps.isGpsEnabled()) {
-            return getString(R.string.gps_mobile_disabled);
-        }
-        int sats = Math.max(0, state.satellites);
-        Resources res = getResources();
-        if (state.ok) return res.getQuantityString(R.plurals.gps_mobile_ok, sats, sats);
-        return res.getQuantityString(R.plurals.gps_mobile_no_fix, sats, sats);
-    }
-
-    private void setupSearch() {
-        searchAdapter = new SearchAdapter(this::onSuggestionSelected);
-        binding.searchResults.setLayoutManager(new LinearLayoutManager(requireContext()));
-        binding.searchResults.setAdapter(searchAdapter);
-        binding.searchResults.setNestedScrollingEnabled(false);
-
-        binding.searchInput.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-            }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                binding.btnClearSearch.setVisibility(s.length() > 0 ? View.VISIBLE : View.GONE);
-                updateSearchSuggestions();
-            }
-        });
-        binding.searchInput.setOnFocusChangeListener((v, hasFocus) -> {
-            if (hasFocus) updateSearchSuggestions();
-            else binding.searchResultsCard.setVisibility(View.GONE);
-        });
-        binding.searchInput.setOnEditorActionListener((v, actionId, event) -> {
-            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
-                String q = binding.searchInput.getText().toString().trim();
-                if (!q.isEmpty()) {
-                    List<SearchAdapter.Suggestion> suggestions = buildSuggestions(q);
-                    if (!suggestions.isEmpty()) onSuggestionSelected(suggestions.get(0));
-                    else hideSearchKeyboard();
-                }
-                return true;
-            }
-            return false;
-        });
-        binding.btnClearSearch.setOnClickListener(v -> {
-            binding.searchInput.setText("");
-            binding.searchInput.requestFocus();
-        });
-    }
-
-    private void updateSearchSuggestions() {
-        if (binding == null) return;
-        String q = binding.searchInput.getText().toString().trim();
-        List<SearchAdapter.Suggestion> suggestions = buildSuggestions(q);
-        searchAdapter.submit(suggestions);
-        boolean show = !q.isEmpty() && binding.searchInput.hasFocus() && !suggestions.isEmpty();
-        binding.searchResultsCard.setVisibility(show ? View.VISIBLE : View.GONE);
-    }
-
-    private List<SearchAdapter.Suggestion> buildSuggestions(String query) {
-        List<SearchAdapter.Suggestion> out = new ArrayList<>();
-        if (query == null || query.trim().isEmpty()) return out;
-        Context ctx = requireContext();
-        String q = query.trim();
-        String qLower = ProvinceCatalog.normalize(q);
-
-        double[] coords = GeoUtils.parseCoordinates(q);
-        if (coords != null) {
-            out.add(new SearchAdapter.Suggestion(SearchAdapter.Kind.COORDS,
-                    String.format(Locale.getDefault(), "%.5f, %.5f", coords[0], coords[1]),
-                    getString(R.string.search_kind_coords) + " · ir al punto",
-                    ContextCompat.getColor(ctx, R.color.status_blue), null, null, coords[0], coords[1]));
-        }
-
-        List<AprsNode> nodes = repository.getAllNodes();
-        String qUpper = q.toUpperCase(Locale.ROOT);
-        List<AprsNode> matched = new ArrayList<>();
-        for (AprsNode n : nodes) {
-            if (matchScore(n, qUpper, qLower) >= 0) matched.add(n);
-        }
-        // Primero coincidencia exacta del indicativo, luego prefijo y después el resto;
-        // a igualdad de relevancia, el nodo visto más recientemente.
-        Collections.sort(matched, (a, b) -> {
-            int cmp = Integer.compare(matchScore(a, qUpper, qLower), matchScore(b, qUpper, qLower));
-            if (cmp != 0) return cmp;
-            return Long.compare(b.lastSeen, a.lastSeen);
-        });
-        int nodeCount = 0;
-        for (AprsNode n : matched) {
-            StringBuilder sub = new StringBuilder();
-            if (n.isPositioned()) {
-                sub.append(GeoUtils.formatCoord(n.lat, n.lon)).append(" · ");
-            }
-            sub.append(n.role == null ? getString(R.string.node_role_unknown) : n.role.label);
-            if (n.comment != null && !n.comment.isEmpty()) sub.append(" · ").append(n.comment);
-            out.add(new SearchAdapter.Suggestion(SearchAdapter.Kind.NODE, n.callsign, sub.toString(),
-                    UiUtils.roleColor(ctx, n.role), n, null, 0, 0));
-            if (++nodeCount >= 6) break;
-        }
-
-        int provinceCount = 0;
-        for (Province p : ProvinceCatalog.search(q, 4)) {
-            if (provinceCount++ >= 4) break;
-            out.add(new SearchAdapter.Suggestion(SearchAdapter.Kind.PROVINCE, p.name,
-                    getString(R.string.search_kind_place) + " · toca para encuadrar",
-                    ContextCompat.getColor(ctx, R.color.tertiary), null, p, 0, 0));
-        }
-        return out;
-    }
-
-    /** Menor valor = más relevante; -1 si el nodo no coincide con la búsqueda. */
-    private static int matchScore(AprsNode n, String qUpper, String qLower) {
-        String call = n.callsign.toUpperCase(Locale.ROOT);
-        if (call.equals(qUpper)) return 0;
-        if (call.startsWith(qUpper)) return 1;
-        if (call.contains(qUpper)) return 2;
-        String comment = ProvinceCatalog.normalize(n.comment == null ? "" : n.comment);
-        String role = ProvinceCatalog.normalize(n.role == null ? "" : n.role.label);
-        if (comment.contains(qLower) || role.contains(qLower)) return 3;
-        return -1;
-    }
-
-    private void onSuggestionSelected(SearchAdapter.Suggestion s) {
-        String query = binding.searchInput.getText().toString();
-        hideSearchKeyboard();
-        binding.searchResultsCard.setVisibility(View.GONE);
-        switch (s.kind) {
-            case NODE:
-                binding.searchInput.setText(s.node.callsign);
-                binding.searchInput.setSelection(binding.searchInput.getText().length());
-                selectNodeByCallsign(s.node.callsign, true);
-                break;
-            case PROVINCE:
-                binding.searchInput.setText(s.province.name);
-                binding.searchInput.setSelection(binding.searchInput.getText().length());
-                fitProvince(s.province);
-                break;
-            case COORDS:
-                binding.searchInput.setText(query);
-                moveTo(s.lat, s.lon, 13.0);
-                break;
-            default:
-                break;
-        }
-        binding.searchInput.clearFocus();
-    }
-
-    private void hideSearchKeyboard() {
-        if (binding == null) return;
-        InputMethodManager imm = (InputMethodManager) requireContext().getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (imm != null) imm.hideSoftInputFromWindow(binding.searchInput.getWindowToken(), 0);
-        binding.searchInput.clearFocus();
     }
 
     private void fitProvince(Province p) {
@@ -615,7 +475,7 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         showTrack = false;
         autoFollowPaused = true;
         nodeOverlay.setSelected(selectedCallsign, emptyTrack);
-        binding.bottomStatus.setVisibility(View.GONE);
+        binding.mapMenu.setVisibility(View.GONE);
         binding.bottomNode.setVisibility(View.VISIBLE);
         updateNodeCard(selectedNode);
         mapView.invalidate();
@@ -632,8 +492,7 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         showTrack = false;
         nodeOverlay.setSelected(null, emptyTrack);
         binding.bottomNode.setVisibility(View.GONE);
-        binding.bottomStatus.setVisibility(View.VISIBLE);
-        updateConnectionUi(controller.getSnapshot());
+        binding.mapMenu.setVisibility(View.VISIBLE);
         // Al cerrar la ficha se vuelve a nuestra estación.
         autoFollowPaused = false;
         autoFollowCallsign = null;
@@ -694,6 +553,9 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         binding.btnTrack.setAlpha(canFollow ? 1f : 0.4f);
         binding.btnNavigate.setEnabled(canFollow);
         binding.btnNavigate.setAlpha(canFollow ? 1f : 0.4f);
+        // A nosotros mismos no nos escribimos.
+        binding.btnMessage.setVisibility(n.callsign.equalsIgnoreCase(controller.getMessageCallsign())
+                ? View.GONE : View.VISIBLE);
         updateFollowButton();
         updateTrackButton();
     }
@@ -806,7 +668,6 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         }
         nodeOverlay.setOwnCallsign(own);
         nodeOverlay.setNodes(positioned);
-        updateNavigatorEntry();
 
         if (selectedCallsign != null) {
             AprsNode fresh = repository.getNode(selectedCallsign);
@@ -829,13 +690,8 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
             maybeAutoFollow();
         }
 
-        ConnectionSnapshot snapshot = controller.getSnapshot();
-        updateConnectionUi(snapshot);
         mapView.invalidate();
 
-        if (binding.searchInput.hasFocus() && !binding.searchInput.getText().toString().trim().isEmpty()) {
-            updateSearchSuggestions();
-        }
     }
 
     /** Estación que centra el mapa: la conectada; si aún no se conoce, el último tracker. */
@@ -865,46 +721,6 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         return c;
     }
 
-    private void updateConnectionUi(ConnectionSnapshot s) {
-        if (binding == null) return;
-        Context ctx = requireContext();
-        int color = UiUtils.statusColor(ctx, s.state);
-        binding.btnConnectionStatus.setColorFilter(color);
-        if (selectedCallsign != null) return; // la tarjeta de nodo está visible
-
-        UiUtils.tintBackground(binding.bottomStatusDot, color);
-        int nodes = allNodes.isEmpty() ? repository.countNodes() : allNodes.size();
-        int withPos = allNodes.isEmpty() ? repository.countPositioned() : positionedCount();
-        String counts = nodes + " nodos · " + withPos + " con posición";
-        switch (s.state) {
-            case CONNECTED:
-                binding.bottomStatusTitle.setText(s.sourceLabel + " · conectado");
-                binding.bottomStatusSubtitle.setText(counts);
-                binding.btnBottomConnect.setText(R.string.btn_connection_short);
-                binding.btnBottomConnect.setIconResource(R.drawable.ic_bluetooth);
-                break;
-            case CONNECTING:
-            case RECONNECTING:
-                binding.bottomStatusTitle.setText(s.state == ConnectionSnapshot.State.CONNECTING ? "Conectando…" : "Reconectando…");
-                binding.bottomStatusSubtitle.setText(s.detail == null || s.detail.isEmpty() ? counts : s.detail);
-                binding.btnBottomConnect.setText(R.string.btn_connection_short);
-                binding.btnBottomConnect.setIconResource(R.drawable.ic_bluetooth);
-                break;
-            case ERROR:
-                binding.bottomStatusTitle.setText(R.string.status_disconnected);
-                binding.bottomStatusSubtitle.setText(s.lastError == null || s.lastError.isEmpty()
-                        ? getString(R.string.status_disconnected_hint) : s.lastError);
-                binding.btnBottomConnect.setText(R.string.btn_connection_short);
-                binding.btnBottomConnect.setIconResource(R.drawable.ic_bluetooth);
-                break;
-            default:
-                binding.bottomStatusTitle.setText(R.string.status_disconnected);
-                binding.bottomStatusSubtitle.setText(nodes > 0 ? counts + " · conecta tu tracker" : getString(R.string.status_disconnected_hint));
-                binding.btnBottomConnect.setText(R.string.btn_connect);
-                binding.btnBottomConnect.setIconResource(R.drawable.ic_play);
-                break;
-        }
-    }
 
     /** Encuadre actual del mapa, para descargar exactamente la zona visible. */
     public VisibleZone getVisibleZone() {
@@ -950,43 +766,17 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
             }
             invalidateTiles();
             scheduleRefresh();
-            updateGpsIndicators();
         }
-    }
-
-    private void startGpsMonitor() {
-        if (mobileGps == null) return;
-        mobileGps.start(mobileGpsListener);
-        handler.removeCallbacks(gpsTickRunnable);
-        handler.post(gpsTickRunnable);
-        maybeAutoRequestLocationPermission();
-    }
-
-    private void stopGpsMonitor() {
-        if (mobileGps != null) mobileGps.stop();
-        handler.removeCallbacks(gpsTickRunnable);
     }
 
     @Override
     public void onHiddenChanged(boolean hidden) {
         super.onHiddenChanged(hidden);
-        if (hidden) {
-            stopGpsMonitor();
-        } else if (isResumed()) {
-            startGpsMonitor();
-            updateGpsIndicators();
-        }
+        if (!hidden && isResumed()) maybeAutoRequestLocationPermission();
     }
 
     public boolean handleBack() {
         if (binding == null) return false;
-        if (binding.searchResultsCard.getVisibility() == View.VISIBLE
-                || binding.searchInput.hasFocus()
-                || !binding.searchInput.getText().toString().isEmpty()) {
-            binding.searchResultsCard.setVisibility(View.GONE);
-            hideSearchKeyboard();
-            return true;
-        }
         if (selectedCallsign != null) {
             clearSelection();
             return true;
@@ -1002,8 +792,7 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         controller.addListener(connectionListener);
         if (mapView != null) mapView.onResume();
         updateSoundToggle();
-        if (!isHidden()) startGpsMonitor();
-        updateGpsIndicators();
+        if (!isHidden()) maybeAutoRequestLocationPermission();
         scheduleRefresh();
     }
 
@@ -1014,15 +803,14 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         mapManager.removeListener(mapListener);
         controller.removeListener(connectionListener);
         if (mapView != null) mapView.onPause();
-        stopGpsMonitor();
         handler.removeCallbacks(refreshRunnable);
         refreshScheduled = false;
     }
 
     @Override
     public void onDestroyView() {
+        messageRepository.removeListener(messagesListener);
         super.onDestroyView();
-        stopGpsMonitor();
         handler.removeCallbacksAndMessages(null);
         if (mapView != null) {
             mapView.onDetach();

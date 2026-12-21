@@ -48,4 +48,14 @@ public interface Transport {
     default boolean sendMessage(String to, String text) {
         return false;
     }
+
+    /** true si la fuente puede enviar mensajes de texto con acuse. */
+    default boolean supportsChat() {
+        return false;
+    }
+
+    /** Envía un mensaje de texto del usuario; el acuse y los reintentos los lleva el equipo. */
+    default boolean sendChat(String to, String text) {
+        return false;
+    }
 }

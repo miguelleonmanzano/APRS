@@ -5,6 +5,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.hardware.GeomagneticField;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
@@ -37,12 +38,15 @@ import java.util.Locale;
 
 import es.aprsnavigator.app.AprsApp;
 import es.aprsnavigator.app.R;
+import es.aprsnavigator.app.aprs.CompassMath;
 import es.aprsnavigator.app.aprs.GeoUtils;
+import es.aprsnavigator.app.aprs.TrackGeometry;
 import es.aprsnavigator.app.data.NodeRepository;
 import es.aprsnavigator.app.databinding.ActivityNavigationBinding;
 import es.aprsnavigator.app.map.OfflineMapManager;
 import es.aprsnavigator.app.map.TileMath;
 import es.aprsnavigator.app.model.AprsNode;
+import es.aprsnavigator.app.model.AprsPosition;
 import es.aprsnavigator.app.model.NodeRole;
 import es.aprsnavigator.app.service.ConnectionController;
 
@@ -52,6 +56,12 @@ import es.aprsnavigator.app.service.ConnectionController;
  */
 public class NavigationActivity extends AppCompatActivity {
     public static final String EXTRA_CALLSIGN = "callsign";
+    /** Destino elegido con la chincheta (sin estación: no se consulta nada por radio). */
+    public static final String EXTRA_LAT = "lat";
+    public static final String EXTRA_LON = "lon";
+    private static final String PIN_NAME = "Chincheta";
+    private static final double PHONE_STEP_KM = 0.008;
+    private static final int PHONE_MAX_POINTS = 2000;
     /** Consulta APRS dirigida que pide a la estación que devuelva su posición. */
     private static final String POSITION_QUERY = "?APRSP";
     private static final long QUERY_INTERVAL_MS = 5 * 60 * 1000L;
@@ -67,11 +77,19 @@ public class NavigationActivity extends AppCompatActivity {
     private LocationManager locationManager;
     private String callsign;
     private AprsNode target;
+    private boolean pinTarget;
+    /** Recorrido del teléfono mientras «Ir a» está abierto, por si no hay ruta del tracker. */
+    private final List<GeoPoint> phonePath = new ArrayList<>();
     private Location currentLocation;
     private boolean autoFit = true;
+    private boolean detailsOpen;
     private AprsNode own;
     /** Último encuadre aplicado {zoom, lat, lon}, para no repintar por el temblor del GPS. */
     private double[] fitted;
+    private CompassSensor compass;
+    /** Rumbo magnético del teléfono; NaN si no hay sensor o aún no ha dado datos. */
+    private float magneticHeading = Float.NaN;
+    private boolean compassNeedsCalibration;
     private long lastQueryAttemptAt;
     private long lastQuerySentAt;
     private boolean lastQuerySent;
@@ -91,6 +109,7 @@ public class NavigationActivity extends AppCompatActivity {
         public void onLocationChanged(@NonNull Location location) {
             if (currentLocation == null || location.getTime() >= currentLocation.getTime() - 1500L) {
                 currentLocation = location;
+                recordPhonePath(location);
                 updateNavigation();
             }
         }
@@ -120,13 +139,29 @@ public class NavigationActivity extends AppCompatActivity {
         controller = app.getConnectionController();
 
         callsign = getIntent().getStringExtra(EXTRA_CALLSIGN);
-        target = callsign == null ? null : repository.getNode(callsign);
+        pinTarget = getIntent().hasExtra(EXTRA_LAT);
+        if (pinTarget) {
+            callsign = PIN_NAME;
+            target = new AprsNode();
+            target.callsign = PIN_NAME;
+            target.lat = getIntent().getDoubleExtra(EXTRA_LAT, 0);
+            target.lon = getIntent().getDoubleExtra(EXTRA_LON, 0);
+            target.hasPosition = true;
+        } else {
+            target = callsign == null ? null : repository.getNode(callsign);
+        }
         if (target == null || !target.isPositioned()) {
             Toast.makeText(this, R.string.nav_target_missing, Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
         locationManager = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
+
+        compass = new CompassSensor(this, (heading, needsCalibration) -> {
+            magneticHeading = heading;
+            compassNeedsCalibration = needsCalibration;
+            updateDirection();
+        });
 
         setupMap();
         setupUi();
@@ -193,6 +228,17 @@ public class NavigationActivity extends AppCompatActivity {
             fitToPoints();
         });
         binding.btnNavPermission.setOnClickListener(v -> requestLocationPermission());
+        binding.navSummary.setOnClickListener(v -> {
+            detailsOpen = !detailsOpen;
+            showDetails();
+        });
+        showDetails();
+    }
+
+    /** La ficha del destino queda plegada en una línea para dejar ver el mapa. */
+    private void showDetails() {
+        binding.navDetails.setVisibility(detailsOpen ? View.VISIBLE : View.GONE);
+        binding.navExpand.setText(detailsOpen ? R.string.nav_less : R.string.nav_more);
     }
 
     /** El usuario toma el control del encuadre; la mira lo devuelve al automático. */
@@ -261,6 +307,10 @@ public class NavigationActivity extends AppCompatActivity {
 
     private void onRepositoryChanged() {
         if (binding == null) return;
+        if (pinTarget) {
+            updateNavigation();
+            return;
+        }
         AprsNode fresh = callsign == null ? null : repository.getNode(callsign);
         if (fresh == null || !fresh.isPositioned()) {
             Toast.makeText(this, R.string.nav_target_missing, Toast.LENGTH_SHORT).show();
@@ -278,39 +328,24 @@ public class NavigationActivity extends AppCompatActivity {
         NodeRole role = target.role == null ? NodeRole.UNKNOWN : target.role;
         String roleText = role.label + (target.isDemo() ? " · DEMO" : "");
         if (target.lastPath != null && !target.lastPath.isEmpty()) roleText += " · vía " + target.lastPath;
+        if (pinTarget) roleText = getString(R.string.nav_pin_role);
         binding.navTargetCallsign.setText(target.callsign);
         binding.navTargetRole.setText(roleText);
         binding.navTargetCoords.setText(GeoUtils.formatLat(target.lat) + " · " + GeoUtils.formatLon(target.lon));
-        binding.navTargetLast.setText(getString(R.string.nav_last_packet,
-                UiUtils.formatLastPacketTime(this, target.lastSeen, now),
-                UiUtils.timeAgo(this, target.lastSeen, now))
-                + " · " + target.packetCount + (target.packetCount == 1 ? " paquete" : " paquetes"));
-        String comment = target.comment == null ? "" : target.comment.trim();
+        // El «QTH: lat, lon» repite las coordenadas que ya se muestran.
+        String comment = target.comment == null ? "" : target.comment
+                .replaceAll("(?i)(iGate\\s+)?QTH:?\\s*-?\\d+\\.\\d+[,\\s]+-?\\d+\\.\\d+", "").trim();
         binding.navTargetComment.setText(comment);
         binding.navTargetComment.setVisibility(comment.isEmpty() ? View.GONE : View.VISIBLE);
 
         boolean permission = hasLocationPermission();
         binding.btnNavPermission.setVisibility(permission ? View.GONE : View.VISIBLE);
         GeoPoint targetPoint = new GeoPoint(target.lat, target.lon);
-        GeoPoint userPoint = null;
-        float userHeading = Float.NaN;
-        double bearing = Double.NaN;
 
         if (permission && currentLocation != null) {
-            userPoint = new GeoPoint(currentLocation.getLatitude(), currentLocation.getLongitude());
-            if (currentLocation.hasBearing()) {
-                float rawBearing = currentLocation.getBearing();
-                if (!Float.isNaN(rawBearing) && rawBearing >= 0f && rawBearing < 360f) {
-                    userHeading = rawBearing;
-                }
-            }
-            bearing = GeoUtils.bearingDeg(currentLocation.getLatitude(), currentLocation.getLongitude(), target.lat, target.lon);
             double distanceKm = GeoUtils.haversineKm(currentLocation.getLatitude(), currentLocation.getLongitude(),
                     target.lat, target.lon);
             binding.navDistance.setText(GeoUtils.formatDistance(distanceKm));
-            binding.navDirection.setText(getString(R.string.nav_direction_line,
-                    ((int) Math.round(bearing)) % 360, GeoUtils.compassPoint(bearing)));
-            binding.navDirectionIcon.setRotation((float) bearing);
             String coord = GeoUtils.formatCoord(currentLocation.getLatitude(), currentLocation.getLongitude());
             if (currentLocation.hasAccuracy()) {
                 binding.navMyLocation.setText(getString(R.string.nav_my_location, coord,
@@ -320,23 +355,97 @@ public class NavigationActivity extends AppCompatActivity {
             }
         } else {
             binding.navDistance.setText(R.string.nav_distance_unknown);
-            binding.navDirection.setText(permission ? R.string.nav_searching_location : R.string.nav_no_location_permission);
-            binding.navDirectionIcon.setRotation(0f);
             binding.navMyLocation.setText(permission ? R.string.nav_gps_waiting_hint : R.string.nav_no_location_permission);
         }
-        binding.navGoal.setText(getString(R.string.nav_goal, target.callsign) + " · "
-                + getString(R.string.nav_last_packet,
-                UiUtils.formatLastPacketTime(this, target.lastSeen, now),
-                UiUtils.timeAgo(this, target.lastSeen, now)));
+        if (pinTarget) {
+            binding.navGoal.setText(R.string.nav_pin_goal);
+        } else {
+            binding.navGoal.setText(getString(R.string.nav_goal, target.callsign) + " · "
+                    + getString(R.string.nav_last_packet,
+                    UiUtils.formatLastPacketTime(this, target.lastSeen, now),
+                    UiUtils.timeAgo(this, target.lastSeen, now)));
+        }
 
         String mine = controller.getOwnCallsign().trim().toUpperCase(Locale.ROOT);
         own = mine.isEmpty() || mine.equalsIgnoreCase(target.callsign) ? null : repository.getNode(mine);
-        overlay.setData(userPoint, userHeading, target);
         overlay.setOwn(own);
-        mapView.invalidate();
+        overlay.setRoute(route(mine));
+        updateDirection();
         updateQueryStatus();
 
         if (autoFit) fitToPoints();
+    }
+
+    /** Ruta recorrida: la del tracker (como en Navegar) o, si no la hay, la del teléfono. */
+    private List<GeoPoint> route(String mine) {
+        List<GeoPoint> points = new ArrayList<>();
+        if (!mine.isEmpty()) {
+            for (AprsPosition p : TrackGeometry.recentPath(
+                    TrackGeometry.pathWithCurrent(repository.getNode(mine), repository.getTrack(mine)),
+                    TrackGeometry.RECENT_WINDOW_MS, TrackGeometry.RECENT_MAX_POINTS)) {
+                points.add(new GeoPoint(p.lat, p.lon));
+            }
+        }
+        return points.size() > 1 ? points : new ArrayList<>(phonePath);
+    }
+
+    private void recordPhonePath(Location location) {
+        if (!LocationManager.GPS_PROVIDER.equals(location.getProvider())) return;
+        if (location.hasAccuracy() && location.getAccuracy() > 30f) return;
+        if (!phonePath.isEmpty()) {
+            GeoPoint last = phonePath.get(phonePath.size() - 1);
+            if (GeoUtils.haversineKm(last.getLatitude(), last.getLongitude(),
+                    location.getLatitude(), location.getLongitude()) < PHONE_STEP_KM) return;
+        }
+        phonePath.add(new GeoPoint(location.getLatitude(), location.getLongitude()));
+        if (phonePath.size() > PHONE_MAX_POINTS) phonePath.remove(0);
+    }
+
+    /**
+     * Flecha y texto de dirección. Con brújula la flecha señala hacia dónde ir respecto a como
+     * se sostiene el teléfono; sin ella, respecto al norte (arriba del mapa).
+     */
+    private void updateDirection() {
+        if (binding == null || target == null || mapView == null) return;
+        boolean permission = hasLocationPermission();
+        Location here = permission ? currentLocation : null;
+        float heading = Float.NaN;
+        if (!Float.isNaN(magneticHeading)) {
+            float declination = here == null ? 0f : new GeomagneticField((float) here.getLatitude(),
+                    (float) here.getLongitude(), (float) here.getAltitude(),
+                    System.currentTimeMillis()).getDeclination();
+            heading = CompassMath.normalize(magneticHeading + declination);
+        }
+        GeoPoint userPoint = null;
+        float userArrow = heading;
+        if (here == null) {
+            binding.navDirection.setText(permission
+                    ? R.string.nav_searching_location : R.string.nav_no_location_permission);
+            binding.navDirectionIcon.setRotation(0f);
+        } else {
+            userPoint = new GeoPoint(here.getLatitude(), here.getLongitude());
+            // Sin brújula, la flecha del mapa sigue el rumbo de marcha del GPS.
+            if (Float.isNaN(userArrow) && here.hasBearing()) userArrow = here.getBearing();
+            double bearing = GeoUtils.bearingDeg(here.getLatitude(), here.getLongitude(),
+                    target.lat, target.lon);
+            String absolute = getString(R.string.nav_direction_line,
+                    ((int) Math.round(bearing)) % 360, GeoUtils.compassPoint(bearing));
+            if (Float.isNaN(heading)) {
+                binding.navDirection.setText(absolute);
+                binding.navDirectionIcon.setRotation((float) bearing);
+            } else {
+                float turn = CompassMath.turn(heading, (float) bearing);
+                int degrees = Math.round(Math.abs(turn));
+                String hint = degrees <= 15 ? getString(R.string.nav_turn_ahead)
+                        : getString(turn > 0 ? R.string.nav_turn_right : R.string.nav_turn_left, degrees);
+                String text = hint + " \u00b7 " + absolute;
+                if (compassNeedsCalibration) text += "\n" + getString(R.string.nav_calibrate);
+                binding.navDirection.setText(text);
+                binding.navDirectionIcon.setRotation(turn);
+            }
+        }
+        overlay.setData(userPoint, userArrow, target);
+        mapView.invalidate();
     }
 
     /**
@@ -372,7 +481,7 @@ public class NavigationActivity extends AppCompatActivity {
         int width = mapView.getWidth();
         int height = mapView.getHeight();
         int side = UiUtils.dp(this, 40);
-        int top = binding.navTopBar.getBottom() + UiUtils.dp(this, 32);
+        int top = binding.navIndicators.getBottom() + UiUtils.dp(this, 32);
         int bottom = height - binding.navBottomCard.getTop() + UiUtils.dp(this, 32);
         // En apaisado las tarjetas casi tapan el mapa: se dejan márgenes mínimos.
         if (height - top - bottom < height / 4) {
@@ -401,7 +510,7 @@ public class NavigationActivity extends AppCompatActivity {
 
     private void startQueryLoop() {
         handler.removeCallbacks(queryRunnable);
-        if (target == null) return;
+        if (target == null || pinTarget) return;
         long now = System.currentTimeMillis();
         long elapsed = lastQueryAttemptAt == 0 ? Long.MAX_VALUE : now - lastQueryAttemptAt;
         if (elapsed >= QUERY_MIN_REENTRY_MS) {
@@ -420,7 +529,7 @@ public class NavigationActivity extends AppCompatActivity {
     }
 
     private void attemptPositionQuery() {
-        if (target == null) return;
+        if (target == null || pinTarget) return;
         lastQueryAttemptAt = System.currentTimeMillis();
         lastQuerySent = controller.sendAprsMessage(target.callsign, POSITION_QUERY);
         if (lastQuerySent) lastQuerySentAt = lastQueryAttemptAt;
@@ -429,6 +538,7 @@ public class NavigationActivity extends AppCompatActivity {
 
     private void updateQueryStatus() {
         if (binding == null || target == null) return;
+        binding.navQueryStatus.setVisibility(pinTarget ? View.GONE : View.VISIBLE);
         if (lastQueryAttemptAt == 0) {
             binding.navQueryStatus.setText(getString(R.string.nav_query_pending, target.callsign));
         } else if (lastQuerySent) {
@@ -450,6 +560,7 @@ public class NavigationActivity extends AppCompatActivity {
         if (mapView != null) mapView.onResume();
         if (hasLocationPermission()) startLocationUpdates();
         updateNavigation();
+        if (compass != null) compass.start();
         startQueryLoop();
     }
 
@@ -457,6 +568,8 @@ public class NavigationActivity extends AppCompatActivity {
     protected void onPause() {
         // Al salir de «Ir a» se detienen las consultas ?APRSP y se dejan de esperar respuestas.
         stopQueryLoop();
+        if (compass != null) compass.stop();
+        magneticHeading = Float.NaN;
         if (controller != null) controller.cancelPendingPositionQueries();
         super.onPause();
         repository.removeListener(repositoryListener);

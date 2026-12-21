@@ -1,6 +1,7 @@
 package es.aprsnavigator.app.ui;
 
 import android.Manifest;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -31,24 +32,30 @@ import es.aprsnavigator.app.databinding.ActivityMainBinding;
 import es.aprsnavigator.app.model.ConnectionSnapshot;
 import es.aprsnavigator.app.service.ConnectionController;
 
-/** Actividad única con navegación inferior: Mapa, Nodos, Mapas y Equipo. */
+/** Actividad única: el mapa y, desde su menú, Mensajes, Tráfico, Mapas y Configuración. */
 public class MainActivity extends AppCompatActivity {
     public static final String TAG_MAP = "tab_map";
     public static final String TAG_NODES = "tab_nodes";
     public static final String TAG_MAPS = "tab_maps";
     public static final String TAG_CONNECTION = "tab_connection";
+    public static final String TAG_MESSAGES = "tab_messages";
+    /** Indicativo cuyo chat hay que abrir (desde el aviso de un mensaje). */
+    public static final String EXTRA_CHAT = "chat";
 
     private ActivityMainBinding binding;
     private MapFragment mapFragment;
     private NodesFragment nodesFragment;
     private MapsFragment mapsFragment;
     private ConnectionFragment connectionFragment;
+    private MessagesFragment messagesFragment;
     private Fragment active;
     private int currentTab = R.id.nav_map;
 
     private ConnectionController controller;
     private boolean autoConnectInProgress;
     private boolean autoConnectSuppressed;
+    /** La configuración del tracker se ofrece una sola vez, no al volver de cada pantalla. */
+    private static boolean trackerSetupOffered;
     private List<String> autoConnectEssential = new ArrayList<>();
 
     private final ActivityResultLauncher<String[]> autoConnectPermissionLauncher =
@@ -68,8 +75,40 @@ public class MainActivity extends AppCompatActivity {
                             Toast.LENGTH_LONG).show();
                     return;
                 }
-                controller.connect();
+                connectRememberedTracker();
             });
+
+    /** Se intenta una sola vez por apertura, no al volver del Navegador u otra pantalla. */
+    private boolean autoConnectDone;
+
+    private final ConnectionController.Listener autoConnectListener = new ConnectionController.Listener() {
+        @Override
+        public void onConnectionChanged(ConnectionSnapshot snapshot) {
+            showAutoConnectFailure();
+        }
+
+        @Override
+        public void onLog(String line) {
+            // El registro se ve en Configuración.
+        }
+    };
+
+    private void connectRememberedTracker() {
+        autoConnectDone = true;
+        controller.autoConnectTracker();
+    }
+
+    private void showAutoConnectFailure() {
+        if (isFinishing() || isDestroyed()) return;
+        String reason = controller.consumeAutoConnectFailure();
+        if (reason == null) return;
+        // Directo al emparejamiento, con la lista de dispositivos visibles.
+        Toast.makeText(this, reason, Toast.LENGTH_LONG).show();
+        openConnectionTab();
+        binding.getRoot().post(() -> {
+            if (!isFinishing() && !isDestroyed()) connectionFragment.startManualTrackerSetup();
+        });
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -92,26 +131,28 @@ public class MainActivity extends AppCompatActivity {
         nodesFragment = new NodesFragment();
         mapsFragment = new MapsFragment();
         connectionFragment = new ConnectionFragment();
+        messagesFragment = new MessagesFragment();
         active = mapFragment;
         currentTab = R.id.nav_map;
         fm.beginTransaction()
                 .add(R.id.fragment_container, connectionFragment, TAG_CONNECTION).hide(connectionFragment)
+                .add(R.id.fragment_container, messagesFragment, TAG_MESSAGES).hide(messagesFragment)
                 .add(R.id.fragment_container, mapsFragment, TAG_MAPS).hide(mapsFragment)
                 .add(R.id.fragment_container, nodesFragment, TAG_NODES).hide(nodesFragment)
                 .add(R.id.fragment_container, mapFragment, TAG_MAP)
                 .commitNow();
 
-        binding.bottomNav.setOnItemSelectedListener(item -> {
-            switchTab(item.getItemId());
-            return true;
-        });
-        binding.bottomNav.setSelectedItemId(R.id.nav_map);
+        binding.btnBackMap.setOnClickListener(v -> openTab(R.id.nav_map));
+
+        openChatFrom(getIntent());
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (currentTab != R.id.nav_map) {
-                    binding.bottomNav.setSelectedItemId(R.id.nav_map);
+                if (currentTab == R.id.nav_messages && messagesFragment.handleBack()) {
+                    // Del chat se vuelve a la lista de conversaciones.
+                } else if (currentTab != R.id.nav_map) {
+                    openTab(R.id.nav_map);
                 } else if (mapFragment != null && mapFragment.handleBack()) {
                     // La búsqueda estaba abierta y se ha cerrado.
                 } else {
@@ -123,14 +164,35 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        openChatFrom(intent);
+    }
+
+    private void openChatFrom(Intent intent) {
+        String peer = intent == null ? null : intent.getStringExtra(EXTRA_CHAT);
+        if (peer == null) return;
+        intent.removeExtra(EXTRA_CHAT);
+        openChat(peer);
+    }
+
+    public void openChat(String callsign) {
+        openTab(R.id.nav_messages);
+        messagesFragment.openChat(callsign);
+    }
+
+    @Override
     protected void onStart() {
         super.onStart();
+        controller.addListener(autoConnectListener);
         maybeAutoConnect();
+        showAutoConnectFailure();
     }
 
     @Override
     protected void onStop() {
         super.onStop();
+        controller.removeListener(autoConnectListener);
         // Si el usuario canceló o denegó algo, no se insiste hasta la próxima apertura.
         autoConnectSuppressed = false;
     }
@@ -144,17 +206,20 @@ public class MainActivity extends AppCompatActivity {
      * - Si no hay tracker BLE elegido, no se conecta nada: se abre la pestaña Equipo y
      *   se muestra la lista de dispositivos para que el usuario elija uno e introduzca
      *   su indicativo y SSID.
-     * - Si ya hay un tracker BLE guardado, se conecta a ese (nunca elige otro solo).
+     * - Si ya hay trackers usados antes, se intenta conectar a ellos (el último primero) y,
+     *   si no se consigue, se invita a hacerlo en la configuración de dispositivos.
      */
     private void maybeAutoConnect() {
-        if (controller == null || autoConnectInProgress || autoConnectSuppressed) return;
+        if (controller == null || autoConnectDone || autoConnectInProgress || autoConnectSuppressed) return;
         if (isFinishing() || isDestroyed()) return;
 
         String savedMac = AppPrefs.getBleMac(this);
         if (savedMac == null || savedMac.isEmpty()) {
             // Sin tracker configurado: abrir Equipo y lanzar el escaneo manual una sola vez.
+            if (trackerSetupOffered) return;
+            trackerSetupOffered = true;
             autoConnectSuppressed = true;
-            binding.bottomNav.setSelectedItemId(R.id.nav_connection);
+            openTab(R.id.nav_connection);
             binding.getRoot().post(() -> {
                 if (connectionFragment != null && !isFinishing() && !isDestroyed()) {
                     connectionFragment.startManualTrackerSetup();
@@ -163,7 +228,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
 
-        // Con tracker guardado: conectar solo a ese dispositivo.
+        // Solo trackers con los que ya se ha conectado.
         if (!AppPrefs.SOURCE_BLE.equals(AppPrefs.getSourceType(this))) return;
         ConnectionSnapshot s = controller.getSnapshot();
         if (s.isActive() || controller.isDesired()) return;
@@ -193,7 +258,7 @@ public class MainActivity extends AppCompatActivity {
             autoConnectPermissionLauncher.launch(needed.toArray(new String[0]));
             return;
         }
-        controller.connect();
+        connectRememberedTracker();
     }
 
     private void applyWindowInsets() {
@@ -217,6 +282,8 @@ public class MainActivity extends AppCompatActivity {
             target = mapsFragment;
         } else if (itemId == R.id.nav_connection) {
             target = connectionFragment;
+        } else if (itemId == R.id.nav_messages) {
+            target = messagesFragment;
         } else {
             itemId = R.id.nav_map;
             target = mapFragment;
@@ -230,10 +297,18 @@ public class MainActivity extends AppCompatActivity {
         else if (target == mapFragment) mapFragment.onTabShown();
         else if (target == nodesFragment) nodesFragment.onTabShown();
         else if (target == connectionFragment) connectionFragment.onTabShown();
+        updateBackBar();
+    }
+
+    /** «Mapa» arriba en las demás pantallas; un chat abierto ya tiene su propia flecha. */
+    void updateBackBar() {
+        boolean show = currentTab != R.id.nav_map
+                && !(currentTab == R.id.nav_messages && messagesFragment.isChatOpen());
+        binding.btnBackMap.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
     public void openTab(int itemId) {
-        binding.bottomNav.setSelectedItemId(itemId);
+        switchTab(itemId);
     }
 
     public void openConnectionTab() {

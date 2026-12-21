@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 /** Base de datos SQLite de nodos, historial de posiciones y paquetes recientes. */
 public class AprsDatabase extends SQLiteOpenHelper {
     public static final String DB_NAME = "aprs_nodes.db";
-    public static final int DB_VERSION = 1;
+    public static final int DB_VERSION = 2;
 
     public AprsDatabase(Context context) {
         super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
@@ -41,10 +41,20 @@ public class AprsDatabase extends SQLiteOpenHelper {
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + "ts INTEGER NOT NULL, source TEXT, raw TEXT, type TEXT, origin TEXT,"
                 + "has_position INTEGER, lat REAL, lon REAL)");
+        createMessages(db);
+    }
+
+    private void createMessages(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE messages ("
+                + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                + "peer TEXT NOT NULL, text TEXT NOT NULL, msg_id TEXT NOT NULL DEFAULT '',"
+                + "outgoing INTEGER NOT NULL, read INTEGER NOT NULL, state INTEGER NOT NULL,"
+                + "ts INTEGER NOT NULL, origin TEXT NOT NULL DEFAULT 'live')");
+        db.execSQL("CREATE INDEX idx_messages_peer ON messages(peer, id)");
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        // Versión 1: sin migraciones todavía.
+        if (oldVersion < 2) createMessages(db);
     }
 }

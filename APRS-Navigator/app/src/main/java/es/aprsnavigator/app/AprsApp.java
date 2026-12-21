@@ -5,6 +5,7 @@ import android.app.Application;
 import org.osmdroid.config.Configuration;
 
 import es.aprsnavigator.app.data.AppPrefs;
+import es.aprsnavigator.app.data.MessageRepository;
 import es.aprsnavigator.app.data.NodeRepository;
 import es.aprsnavigator.app.map.OfflineMapManager;
 import es.aprsnavigator.app.service.BeepPlayer;
@@ -16,6 +17,7 @@ public class AprsApp extends Application {
     private OfflineMapManager mapManager;
     private ConnectionController connectionController;
     private BeepPlayer beepPlayer;
+    private MessageRepository messageRepository;
 
     @Override
     public void onCreate() {
@@ -25,11 +27,16 @@ public class AprsApp extends Application {
         nodeRepository.setMaxAgeHours(AppPrefs.getNodeMaxAgeHours(this));
         mapManager = new OfflineMapManager(this);
         beepPlayer = new BeepPlayer(this);
-        connectionController = new ConnectionController(this, nodeRepository, beepPlayer);
+        messageRepository = new MessageRepository(nodeRepository.getDatabase());
+        connectionController = new ConnectionController(this, nodeRepository, messageRepository, beepPlayer);
     }
 
     public NodeRepository getNodeRepository() {
         return nodeRepository;
+    }
+
+    public MessageRepository getMessageRepository() {
+        return messageRepository;
     }
 
     public OfflineMapManager getMapManager() {

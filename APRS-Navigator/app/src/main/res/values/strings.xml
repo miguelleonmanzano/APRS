@@ -4,9 +4,9 @@
 
     <!-- Navegación inferior -->
     <string name="tab_map">Mapa</string>
-    <string name="tab_nodes">Nodos</string>
+    <string name="tab_nodes">Tráfico</string>
     <string name="tab_maps">Mapas</string>
-    <string name="tab_connection">Equipo</string>
+    <string name="tab_connection">Configuración</string>
 
     <!-- Mapa -->
     <string name="search_hint">Buscar indicativo, lugar o coordenadas</string>
@@ -72,8 +72,8 @@
     <string name="nav_searching_location">Buscando señal GPS…</string>
     <string name="nav_no_location_permission">Activa la ubicación para calcular dirección y distancia</string>
     <string name="nav_permission_button">Permiso</string>
-    <string name="nav_my_location">Tu ubicación: %1$s · ±%2$d m</string>
-    <string name="nav_my_location_no_accuracy">Tu ubicación: %1$s</string>
+    <string name="nav_my_location">Yo: %1$s · ±%2$d m</string>
+    <string name="nav_my_location_no_accuracy">Yo: %1$s</string>
     <string name="nav_last_packet">Última trama: %1$s (%2$s)</string>
     <string name="nav_destination">Destino</string>
     <string name="nav_straight_line">Distancia en línea recta</string>
@@ -86,8 +86,9 @@
 
     <!-- Navegador de nuestro nodo -->
     <string name="navigator_title">Navegador</string>
-    <string name="navigator_open_hint">Navegador de nuestro nodo</string>
-    <string name="navigator_entry_no_node">sin nodo propio</string>
+    <string name="bt_indicator_no_callsign">sin indicativo</string>
+    <string name="bt_indicator_linked">Enlazado por Bluetooth con %1$s. Toca para abrir la configuración de dispositivos</string>
+    <string name="bt_indicator_unlinked">Sin enlace Bluetooth con %1$s. Toca para abrir la configuración de dispositivos</string>
     <string name="navigator_center_hint">Volver a seguir nuestro nodo con vista de 1 km</string>
     <string name="navigator_subtitle">Nuestro nodo en el mapa</string>
     <string name="navigator_source_own">Indicativo propio de tu tracker · %1$s</string>
@@ -152,16 +153,16 @@
     <string name="last_time_yesterday">ayer %1$s</string>
     <string name="node_last_packet_stats">Última trama: %1$s (%2$s) · %3$d paquetes</string>
     <string name="nav_route_note">Distancia y rumbo en línea recta hasta la última posición conocida del nodo.</string>
-    <string name="nav_query_pending">Consulta de posición ?APRSP a %1$s: se enviará cada 5 min mientras esta pantalla esté abierta.</string>
-    <string name="nav_query_sent">Consulta de posición ?APRSP a %1$s enviada al tracker (%2$s) · se repite cada 5 min.</string>
-    <string name="nav_query_failed">No se pudo enviar ?APRSP a %1$s (sin conexión con el tracker) · se reintentará cada 5 min.</string>
+    <string name="nav_query_pending">\?APRSP a %1$s cada 5 min</string>
+    <string name="nav_query_sent">\?APRSP a %1$s enviada %2$s · cada 5 min</string>
+    <string name="nav_query_failed">\?APRSP a %1$s sin enviar (sin tracker)</string>
     <string name="close">Cerrar</string>
     <string name="search_kind_node">Nodo APRS</string>
     <string name="search_kind_place">Lugar · provincia</string>
     <string name="search_kind_coords">Coordenadas</string>
 
     <!-- Nodos -->
-    <string name="nodes_title">Nodos APRS</string>
+    <string name="nodes_title">Tráfico APRS</string>
     <string name="nodes_search_hint">Filtrar por indicativo o comentario</string>
     <string name="chip_all">Todos</string>
     <string name="chip_trackers">Trackers</string>
@@ -183,7 +184,7 @@
     <string name="maps_downloading">Descargando mapa</string>
     <string name="btn_cancel">Cancelar</string>
     <string name="visible_zone_title">Zona visible del mapa</string>
-    <string name="visible_zone_hint">Mueve y amplía el mapa en la pestaña «Mapa» para encuadrar la zona. Se guardará el encuadre actual. Para calles, amplía primero a la ciudad.</string>
+    <string name="visible_zone_hint">Mueve y amplía el mapa en el mapa principal para encuadrar la zona. Se guardará el encuadre actual. Para calles, amplía primero a la ciudad.</string>
     <string name="visible_zone_zoom_label">Detalle máximo</string>
     <string name="zoom_14">Hasta z14</string>
     <string name="zoom_16">Hasta z16</string>
@@ -228,8 +229,8 @@
     <string name="tracker_gps_beacon_unknown">Baliza: sin datos</string>
     <string name="tracker_gps_hint_disconnected">Conecta el tracker para ver su estado GPS.</string>
     <string name="tracker_gps_hint_no_data">El tracker no está enviando su estado GPS. En LoRa APRS Tracker 4.0.2 o posterior, activa «Send GPS NMEA sentences» en el apartado Bluetooth de su configuración web.</string>
-    <string name="connection_title">Conexión APRS</string>
-    <string name="connection_subtitle">Solo escucha al tracker o digipeater. La única transmisión es la consulta de posición ?APRSP cada 5 min mientras usas «Ir a».</string>
+    <string name="connection_title">Configuración</string>
+    <string name="connection_subtitle">Solo escucha al tracker o digipeater. Transmite la consulta ?APRSP mientras usas «Ir a» y los mensajes que envíes tú.</string>
     <string name="connection_state_disconnected">Desconectado</string>
     <string name="connection_state_connecting">Conectando…</string>
     <string name="connection_state_connected">Conectado</string>
@@ -322,4 +323,48 @@
     <string name="coordinates_dms">%1$s, %2$s</string>
     <string name="zone_name_visible">Zona visible %1$s</string>
     <string name="search_suggestion_coords">%1$.5f, %2$.5f</string>
+    <string name="tab_messages">Mensajes</string>
+    <string name="btn_message">Mensaje</string>
+    <string name="messages_new">Nuevo mensaje</string>
+    <string name="messages_send">Enviar</string>
+    <string name="messages_input_hint">Escribe un mensaje</string>
+    <string name="messages_counter">%1$d/%2$d</string>
+    <string name="messages_you">Tú: %1$s</string>
+    <string name="messages_empty">Todavía no hay mensajes.</string>
+    <string name="messages_empty_chat">Sin mensajes con esta estación.</string>
+    <string name="messages_ready">Envías como %1$s · sale por radio</string>
+    <string name="messages_ready_demo">Envías como %1$s · demostración, no sale por radio</string>
+    <string name="messages_cannot_send">Para enviar, conecta un tracker Chirptenna por Bluetooth LE</string>
+    <string name="messages_no_callsign">Aún no se conoce el indicativo de tu tracker</string>
+    <string name="messages_send_failed">No se pudo enviar. Inténtalo de nuevo.</string>
+    <string name="messages_callsign_hint">Indicativo (p. ej. EA1ABC-7)</string>
+    <string name="messages_bad_callsign">Indicativo no válido</string>
+    <string name="messages_delete_title">¿Borrar la conversación con %1$s?</string>
+    <string name="message_sending">enviando…</string>
+    <string name="message_acked">✓ recibido</string>
+    <string name="message_rejected">rechazado</string>
+    <string name="message_no_ack">sin acuse</string>
+    <string name="message_superseded">sin confirmar</string>
+    <string name="back">Volver</string>
+    <string name="nav_turn_ahead">De frente</string>
+    <string name="nav_turn_right">Gira %1$d° a la derecha</string>
+    <string name="nav_turn_left">Gira %1$d° a la izquierda</string>
+    <string name="nav_calibrate">Brújula imprecisa: mueve el móvil en forma de 8</string>
+    <string name="compass_indicator_ok">Brújula del teléfono funcionando</string>
+    <string name="compass_indicator_bad">Brújula sin datos o imprecisa: mueve el móvil en forma de 8</string>
+    <string name="menu_navigate">Navegar</string>
+    <string name="menu_go">Ir a</string>
+    <string name="picker_go_title">Ir a…</string>
+    <string name="picker_hint">Buscar indicativo</string>
+    <string name="picker_empty">No hay estaciones que coincidan.</string>
+    <string name="picker_typed">Escribir a %1$s</string>
+    <string name="compass_indicator_label">Brújula</string>
+    <string name="menu_more">Más opciones</string>
+    <string name="menu_messages_unread">Mensajes (%1$d)</string>
+    <string name="gps_aprs_no_sats_title">Sin número de satélites</string>
+    <string name="gps_aprs_no_sats_message">Este tracker no envía el dato de satélites al teléfono.\n\nEn un tracker LoRa APRS (CA2RXU) activa «Send GPS NMEA sentences» en el apartado Bluetooth de su configuración web, guarda y vuelve a conectar.</string>
+    <string name="nav_more">Más ▲</string>
+    <string name="nav_less">Menos ▼</string>
+    <string name="nav_pin_role">Punto elegido</string>
+    <string name="nav_pin_goal">Hacia la chincheta</string>
 </resources>

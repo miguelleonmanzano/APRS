@@ -3,7 +3,10 @@ package es.aprsnavigator.app.data;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Locale;
+import java.util.Set;
 
 /** Preferencias de conexión y comportamiento de la app. */
 public final class AppPrefs {
@@ -29,6 +32,8 @@ public final class AppPrefs {
     private static final String KEY_TRACKER_CALLSIGN = "tracker_callsign";
     private static final String KEY_TRACKER_CALLSIGN_MAC = "tracker_callsign_mac";
     private static final String KEY_TRACKER_CALLSIGN_FROM = "tracker_callsign_from";
+    private static final String KEY_KNOWN_BLE = "known_ble";
+    private static final String KNOWN_NAME_PREFIX = "known_name_";
     private static final String OWN_CALL_PREFIX = "own_call_";
     private static final String OWN_CALL_FROM_PREFIX = "own_call_from_";
     private static final String KEY_OWN_CALL_MIGRATED = "own_call_migrated";
@@ -238,6 +243,40 @@ public final class AppPrefs {
             editor.putString(OWN_CALL_FROM_PREFIX + key, from);
         }
         editor.apply();
+    }
+
+    /**
+     * Trackers BLE a los que la app se ha conectado, con el último usado primero. Incluye los
+     * configurados en versiones anteriores (tienen SSID o indicativo guardado).
+     */
+    public static Set<String> getKnownBleTrackers(Context c) {
+        Set<String> known = new LinkedHashSet<>();
+        String last = macKey(getBleMac(c));
+        if (!last.isEmpty()) known.add(last);
+        for (String mac : p(c).getStringSet(KEY_KNOWN_BLE, new HashSet<>())) known.add(macKey(mac));
+        String spp = macKey(getSppMac(c));
+        for (String name : p(c).getAll().keySet()) {
+            String mac = name.startsWith(KEY_TRACKER_SSID) ? name.substring(KEY_TRACKER_SSID.length())
+                    : name.startsWith(OWN_CALL_PREFIX) ? name.substring(OWN_CALL_PREFIX.length()) : "";
+            if (mac.matches("([0-9A-F]{2}:){5}[0-9A-F]{2}") && !mac.equals(spp)) known.add(mac);
+        }
+        return known;
+    }
+
+    public static void addKnownBleTracker(Context c, String mac, String name) {
+        String key = macKey(mac);
+        if (key.isEmpty()) return;
+        Set<String> known = new HashSet<>(p(c).getStringSet(KEY_KNOWN_BLE, new HashSet<>()));
+        known.add(key);
+        SharedPreferences.Editor editor = p(c).edit().putStringSet(KEY_KNOWN_BLE, known);
+        if (name != null && !name.isEmpty()) editor.putString(KNOWN_NAME_PREFIX + key, name);
+        editor.apply();
+    }
+
+    public static String getKnownBleName(Context c, String mac) {
+        String key = macKey(mac);
+        if (key.equals(macKey(getBleMac(c)))) return getBleName(c);
+        return p(c).getString(KNOWN_NAME_PREFIX + key, "");
     }
 
     private static String key(String value) {

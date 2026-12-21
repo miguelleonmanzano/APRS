@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Genera los avisos sonoros de APRS Navigator (res/raw).
 
-Diseño tipo sonar/radar: un ping (transmisiones, agudo) o un tono grave
-(recepciones) seguido de ecos que se van apagando.
+Diseño tipo sonar/radar: un ping seguido de dos ecos que se van apagando.
+Los cuatro avisos tienen exactamente la misma forma; solo cambian:
 
-  - tx_ping_short.wav : ping agudo + 2 ecos  (~0,28 s)  baliza periódica
-  - tx_ping_long.wav  : ping agudo + 4 ecos  (~1,08 s)  consulta ?APRSP
-  - rx_low_short.wav  : tono grave + 2 ecos  (~0,28 s)  trama recibida / ACK
-  - rx_low_long.wav   : tono grave + 4 ecos  (~1,08 s)  respuesta a ?APRSP
+  - el tono: agudo en las transmisiones, grave en las recepciones;
+  - la duración: el largo es el corto estirado en el tiempo (LONG_FACTOR).
 
-Los cortos y los largos comparten timbre, pero el largo dura casi cuatro
-veces más y arrastra una cola de ecos larga, para distinguirlos de oído.
+  - tx_ping_short.wav : agudo corto  baliza periódica
+  - tx_ping_long.wav  : agudo largo  consulta ?APRSP
+  - rx_low_short.wav  : grave corto  trama recibida
+  - rx_low_long.wav   : grave largo  respuesta a ?APRSP
 """
 import math
 import os
@@ -26,6 +26,12 @@ RX_FREQ = 659.25   # E5
 
 ATTACK_S = 0.004
 RELEASE_S = 0.020
+
+# Forma común (la del aviso corto).
+PING_MS = 70.0
+ECHO_DELAYS_MS = (95.0, 190.0)
+ECHO_GAINS = (0.42, 0.17)
+LONG_FACTOR = 3.86
 
 
 def synth(freq, ping_ms, echo_delays_ms, echo_gains):
@@ -80,14 +86,10 @@ def write_wav(name, samples):
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
-    # (retardos de los ecos en ms, ganancia de cada eco)
-    short_echoes = ([95.0, 190.0], [0.42, 0.17])
-    long_echoes = ([220.0, 440.0, 660.0, 880.0], [0.50, 0.30, 0.17, 0.09])
-
-    write_wav("tx_ping_short.wav", synth(TX_FREQ, 70.0, *short_echoes))
-    write_wav("tx_ping_long.wav", synth(TX_FREQ, 180.0, *long_echoes))
-    write_wav("rx_low_short.wav", synth(RX_FREQ, 70.0, *short_echoes))
-    write_wav("rx_low_long.wav", synth(RX_FREQ, 180.0, *long_echoes))
+    for name, freq in (("tx_ping", TX_FREQ), ("rx_low", RX_FREQ)):
+        for suffix, factor in (("short", 1.0), ("long", LONG_FACTOR)):
+            write_wav(f"{name}_{suffix}.wav", synth(
+                freq, PING_MS * factor, [d * factor for d in ECHO_DELAYS_MS], ECHO_GAINS))
 
 
 if __name__ == "__main__":

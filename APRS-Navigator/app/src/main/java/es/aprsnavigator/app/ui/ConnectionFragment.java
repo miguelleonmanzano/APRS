@@ -195,6 +195,8 @@ public class ConnectionFragment extends Fragment {
             ConnectionSnapshot s = controller.getSnapshot();
             if (s.isActive()) {
                 controller.disconnect();
+                // Al desconectar siempre se ofrecen los dispositivos visibles.
+                requestBleScan();
             } else {
                 requestConnect();
             }
@@ -283,11 +285,6 @@ public class ConnectionFragment extends Fragment {
         int positioned = repository.countPositioned();
         binding.connStats.setText(getString(R.string.connection_packets_and_nodes,
                 s.packetCount, nodes, positioned));
-        String own = controller.getOwnCallsign().trim();
-        binding.connOwnCall.setText(own.isEmpty()
-                ? getString(R.string.connection_own_call_unknown)
-                : getString(R.string.connection_own_call, own,
-                        UiUtils.ownCallsignSourceLabel(ctx, controller.getOwnCallsignSource())));
         styleConnectButton(s.isActive());
         updateTrackerGps(s);
     }
@@ -422,6 +419,11 @@ public class ConnectionFragment extends Fragment {
         if ((AppPrefs.SOURCE_SPP.equals(type) || AppPrefs.SOURCE_BLE.equals(type)) && Build.VERSION.SDK_INT >= 31) {
             essential.add(Manifest.permission.BLUETOOTH_CONNECT);
         }
+        // Con BLE se busca primero el último tracker, así que también hace falta poder escanear.
+        if (AppPrefs.SOURCE_BLE.equals(type)) {
+            if (Build.VERSION.SDK_INT >= 31) essential.add(Manifest.permission.BLUETOOTH_SCAN);
+            else essential.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        }
         requestPermissionsThen(ACT_CONNECT, essential, optional);
     }
 
@@ -496,7 +498,13 @@ public class ConnectionFragment extends Fragment {
                         return;
                     }
                 }
-                controller.connect();
+                if (!AppPrefs.SOURCE_BLE.equals(type)) {
+                    controller.connect();
+                } else if (AppPrefs.getBleMac(requireContext()).isEmpty()) {
+                    requestBleScan();
+                } else {
+                    controller.autoConnectTracker();
+                }
                 break;
             }
             case ACT_SCAN: {
@@ -751,6 +759,7 @@ public class ConnectionFragment extends Fragment {
                 .setNegativeButton(R.string.btn_cancel, null)
                 .setPositiveButton(R.string.btn_delete, (d, w) -> {
                     int deleted = repository.deleteDemoNodes();
+            ((AprsApp) requireActivity().getApplication()).getMessageRepository().deleteDemo();
                     updateStatus(controller.getSnapshot());
                     Toast.makeText(requireContext(), getString(R.string.nodes_cleared_demo, deleted), Toast.LENGTH_SHORT).show();
                 })

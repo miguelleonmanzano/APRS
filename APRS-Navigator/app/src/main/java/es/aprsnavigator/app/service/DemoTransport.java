@@ -1,6 +1,8 @@
 package es.aprsnavigator.app.service;
 
 import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -8,6 +10,7 @@ import java.util.Locale;
 
 import es.aprsnavigator.app.aprs.AprsParser;
 import es.aprsnavigator.app.aprs.GeoUtils;
+import es.aprsnavigator.app.data.AppPrefs;
 import es.aprsnavigator.app.model.ConnectionSnapshot;
 import es.aprsnavigator.app.model.ParsedPacket;
 
@@ -24,6 +27,8 @@ public class DemoTransport implements Transport {
     private volatile boolean closed;
     private volatile Thread thread;
     private Callback callback;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private int messageNumber;
 
     public DemoTransport(Context context) {
         this.context = context.getApplicationContext();
@@ -103,6 +108,37 @@ public class DemoTransport implements Transport {
         if (p != null) callback.onPacket(p);
     }
 
+    @Override
+    public boolean supportsChat() {
+        return !closed;
+    }
+
+    /** Envío simulado: eco de transmisión, acuse y una respuesta. No sale nada por radio. */
+    @Override
+    public boolean sendChat(String to, String text) {
+        if (closed) return false;
+        String stored = AppPrefs.getOwnCallsign(context, "demo");
+        String own = stored.isEmpty() ? ConnectionController.DEMO_CALLSIGN : stored;
+        int n = ++messageNumber;
+        handler.postDelayed(() -> {
+            if (closed) return;
+            ParsedPacket p = AprsParser.parseLine(
+                    message(own, to, text + "{" + n), System.currentTimeMillis());
+            if (p == null) return;
+            p.transmittedByTracker = true;
+            p.trackerTxKind = "msg";
+            callback.onPacket(p);
+        }, 500);
+        handler.postDelayed(() -> emit(message(to, own, "ack" + n), System.currentTimeMillis()), 2500);
+        handler.postDelayed(() -> emit(message(to, own, "Recibido, respuesta DEMO{" + n),
+                System.currentTimeMillis()), 4500);
+        return true;
+    }
+
+    private static String message(String from, String to, String text) {
+        return from + ">APLRT1::" + String.format(Locale.ROOT, "%-9s", to) + ":" + text;
+    }
+
     private String lineForStation(Station s) {
         String info = "!" + encodePosition(s.lat, s.lon, s.table, s.symbol) + " " + s.comment + " · " + COMMENT_SUFFIX;
         return s.callsign + ">APLRT1:" + info;
@@ -134,6 +170,7 @@ public class DemoTransport implements Transport {
     @Override
     public void close() {
         closed = true;
+        handler.removeCallbacksAndMessages(null);
         Thread t = thread;
         if (t != null) t.interrupt();
     }

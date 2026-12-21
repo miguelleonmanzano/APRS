@@ -683,6 +683,33 @@ public class BleTransport implements Transport {
         }
     }
 
+    @Override
+    public boolean supportsChat() {
+        return !closed && gatt != null && connectedEmitted && auxWriteCharacteristic != null
+                && primaryNotify != null && primaryNotify.getUuid().equals(KISS_RX_NOTIFY);
+    }
+
+    /**
+     * Orden «msg» del firmware Chirptenna: transmite por RF, repite hasta el acuse y acusa
+     * por su cuenta los mensajes que recibe (la app no debe acusarlos también).
+     */
+    @Override
+    public boolean sendChat(String to, String text) {
+        if (!supportsChat()) return false;
+        try {
+            JSONObject cmd = new JSONObject();
+            cmd.put("cmd", "msg");
+            cmd.put("to", to);
+            cmd.put("text", text);
+            boolean ok = writeNus(cmd);
+            Log.d(TAG, "mensaje -> " + to + (ok ? " (escrito en NUS)" : " (error)"));
+            return ok;
+        } catch (Exception e) {
+            Log.w(TAG, "No se pudo enviar el mensaje por NUS", e);
+            return false;
+        }
+    }
+
     private BluetoothGattCharacteristic findNotifyCharacteristic(BluetoothGatt g) {
         List<BluetoothGattService> services = g.getServices();
         if (services == null) return null;

@@ -15,14 +15,18 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 
 import es.aprsnavigator.app.aprs.AprsParser;
 import es.aprsnavigator.app.aprs.AprsSoundRules;
+import es.aprsnavigator.app.aprs.MessageRules;
 import es.aprsnavigator.app.aprs.OwnStationInference;
 import es.aprsnavigator.app.data.AppPrefs;
+import es.aprsnavigator.app.data.MessageRepository;
 import es.aprsnavigator.app.data.NodeRepository;
 import es.aprsnavigator.app.model.AprsNode;
+import es.aprsnavigator.app.model.ChatMessage;
 import es.aprsnavigator.app.model.ConnectionSnapshot;
 import es.aprsnavigator.app.model.ParsedPacket;
 import es.aprsnavigator.app.model.TrackerGpsStatus;
@@ -76,6 +80,13 @@ public class ConnectionController {
     /** Búsqueda automática de trackers BLE al abrir la app (solo la inicia la interfaz). */
     private BleScanner autoScanner;
     private boolean autoScanning;
+    /** Conexión automática al abrir la app: trackers conocidos que quedan por probar. */
+    private final List<String> autoQueue = new ArrayList<>();
+    private boolean autoAttempt;
+    private int autoFailures;
+    private String autoFirst = "";
+    private String autoFirstName = "";
+    private String autoFailure;
     /** Lista de items capturados durante el último escaneo automático. */
     private final List<BleScanner.Item> autoScanItems = new ArrayList<>();
 
@@ -90,9 +101,15 @@ public class ConnectionController {
     private int generation;
     private boolean desired;
 
-    public ConnectionController(Context context, NodeRepository repository, BeepPlayer beepPlayer) {
+    /** Indicativo de la demostración cuando no hay ninguno guardado. */
+    static final String DEMO_CALLSIGN = "EA5DEMO-9";
+    private final MessageRepository messages;
+
+    public ConnectionController(Context context, NodeRepository repository, MessageRepository messages,
+                                BeepPlayer beepPlayer) {
         this.context = context.getApplicationContext();
         this.repository = repository;
+        this.messages = messages;
         this.beepPlayer = beepPlayer;
         String type = AppPrefs.getSourceType(this.context);
         snapshot.sourceType = type;
@@ -140,7 +157,11 @@ public class ConnectionController {
     // ------------------------------------------------------------------
 
     public void connect() {
-        runOnMain(this::doConnect);
+        runOnMain(() -> {
+            autoAttempt = false;
+            autoFailure = null;
+            doConnect();
+        });
     }
 
     public void disconnect() {
@@ -195,6 +216,7 @@ public class ConnectionController {
 
     private void doDisconnect() {
         cancelAutoScan();
+        autoAttempt = false;
         desired = false;
         generation++;
         cancelReconnect();
@@ -237,46 +259,41 @@ public class ConnectionController {
     // ------------------------------------------------------------------
 
     /**
-     * Busca trackers BLE compatibles y se conecta al mejor disponible: primero el tracker
-     * recordado en preferencias y, si no está, el mejor candidato (BLE-KISS, NUS, HM-10 o
-     * nombre reconocible). Solo debe llamarse cuando el usuario abre la app; no desde el
-     * servicio ni en segundo plano. Si ya hay una conexión activa no hace nada; si estaba
-     * en el bucle de reconexión al tracker recordado, lo cancela para buscar de nuevo.
+     * Al abrir la app o pulsar Conectar: busca el último tracker BLE usado y se conecta a él.
+     * Nunca elige otro. Si no lo consigue queda un aviso para la interfaz
+     * ({@link #consumeAutoConnectFailure()}), que abre el emparejamiento.
      */
     public void autoConnectTracker() {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             main.post(this::autoConnectTracker);
             return;
         }
-        ConnectionSnapshot cur = snapshot;
-        boolean reconnecting = cur.state == ConnectionSnapshot.State.RECONNECTING;
-        if (autoScanning) return;
-        if ((desired || cur.isActive()) && !reconnecting) return;
-        // Si estaba en el bucle de reconexión al tracker recordado, se cancela para buscar
-        // de nuevo cualquier tracker disponible.
-        if (reconnecting) {
-            generation++;
-            desired = false;
-            cancelReconnect();
-            closeTransport();
-            cancelPendingPositionQueries();
-            AppPrefs.setShouldReconnect(context, false);
-        }
+        if (autoScanning || desired || snapshot.isActive()) return;
+        autoAttempt = false;
+        autoQueue.clear();
+        autoFirst = "";
         BluetoothManager manager = (BluetoothManager) context.getSystemService(Context.BLUETOOTH_SERVICE);
         BluetoothAdapter adapter = manager == null ? null : manager.getAdapter();
         if (adapter == null) {
-            failAutoDiscovery("Este teléfono no tiene Bluetooth LE");
+            giveUpAutoConnect("Este teléfono no tiene Bluetooth LE.");
             return;
         }
         try {
             if (!adapter.isEnabled()) {
-                failAutoDiscovery("Activa el Bluetooth para buscar trackers");
+                giveUpAutoConnect("El Bluetooth del teléfono está apagado.");
                 return;
             }
         } catch (SecurityException e) {
-            failAutoDiscovery("Permiso de Bluetooth denegado");
+            giveUpAutoConnect("Falta el permiso de Bluetooth.");
             return;
         }
+        // Solo se busca el último dispositivo al que se conectó (o el último elegido).
+        final String last = AppPrefs.getBleMac(context);
+        if (last.isEmpty()) {
+            giveUpAutoConnect("No hay ningún tracker guardado.");
+            return;
+        }
+        final List<String> known = java.util.Collections.singletonList(last);
         if (autoScanner == null) autoScanner = new BleScanner(context);
         autoScanning = true;
         autoScanItems.clear();
@@ -284,27 +301,25 @@ public class ConnectionController {
         s.state = ConnectionSnapshot.State.CONNECTING;
         s.sourceType = AppPrefs.SOURCE_BLE;
         s.sourceLabel = AppPrefs.sourceLabel(AppPrefs.SOURCE_BLE);
-        s.detail = "Buscando trackers Bluetooth LE…";
+        s.detail = "Buscando tus trackers.";
         s.lastError = "";
         resetTrackerGps(s);
         snapshot = s;
         notifyConnection();
-        log("Buscando trackers Bluetooth LE…");
-        Log.d("AprsBle", "auto: iniciando búsqueda de trackers BLE");
+        log("Buscando tus trackers Bluetooth LE.");
         autoScanner.start(new BleScanner.Listener() {
             @Override
             public void onScanResults(List<BleScanner.Item> items) {
                 if (!autoScanning) return;
                 autoScanItems.clear();
                 autoScanItems.addAll(items);
+                // Si aparece el último usado no hace falta esperar al final de la búsqueda.
                 String savedMac = AppPrefs.getBleMac(context);
-                if (savedMac == null || savedMac.isEmpty()) return;
                 for (BleScanner.Item item : items) {
                     if (savedMac.equalsIgnoreCase(item.address)) {
-                        Log.d("AprsBle", "auto: tracker recordado encontrado " + item.address
-                                + " (" + item.rssi + " dBm)");
+                        List<String> queue = new ArrayList<>(known);
                         cancelAutoScan();
-                        connectDiscoveredTracker(item);
+                        startAutoQueue(queue);
                         return;
                     }
                 }
@@ -315,42 +330,62 @@ public class ConnectionController {
                 if (!autoScanning) return;
                 autoScanning = false;
                 if (error != null && !error.isEmpty()) {
-                    Log.d("AprsBle", "auto: error de búsqueda: " + error);
-                    failAutoDiscovery(error);
+                    giveUpAutoConnect(error);
                     return;
                 }
-                String savedMac = AppPrefs.getBleMac(context);
-                List<TrackerSelector.Device> devices = new ArrayList<>();
-                Map<String, BleScanner.Item> byAddress = new HashMap<>();
-                for (BleScanner.Item item : autoScanItems) {
-                    devices.add(new TrackerSelector.Device(item.address, item.name, item.rssi, item.serviceUuids));
-                    byAddress.put(item.address, item);
-                    Log.d("AprsBle", "auto: visto " + item.address + " \"" + item.name + "\" rssi=" + item.rssi
-                            + " servicios=" + item.serviceUuids);
+                List<String> queue = new ArrayList<>();
+                for (String mac : known) {
+                    for (BleScanner.Item item : autoScanItems) {
+                        if (mac.equalsIgnoreCase(item.address)) {
+                            queue.add(mac);
+                            break;
+                        }
+                    }
                 }
-                TrackerSelector.Device best = TrackerSelector.chooseBest(devices, savedMac);
-                BleScanner.Item chosen = best == null ? null : byAddress.get(best.address);
-                if (chosen == null) {
-                    Log.d("AprsBle", "auto: ningún tracker compatible entre " + autoScanItems.size()
-                            + " dispositivos BLE");
-                    failAutoDiscovery("No se encontró ningún tracker Bluetooth LE disponible");
-                    return;
-                }
-                Log.d("AprsBle", "auto: elegido " + chosen.address + " \"" + chosen.name + "\" rssi="
-                        + chosen.rssi + " servicios=" + chosen.serviceUuids);
-                connectDiscoveredTracker(chosen);
+                if (queue.isEmpty()) giveUpAutoConnect("No se encuentra tu último tracker.");
+                else startAutoQueue(queue);
             }
         });
     }
 
-    private void connectDiscoveredTracker(BleScanner.Item item) {
-        String name = item.name == null ? "" : item.name.trim();
-        String display = name.isEmpty() ? "tracker BLE" : name;
-        Log.d("AprsBle", "auto: conectando a " + item.address + " (" + display + ")");
-        AppPrefs.setBleDevice(context, item.address, name);
+    /** Aviso pendiente de que no se pudo conectar al abrir; null si no hay. Se entrega una vez. */
+    public String consumeAutoConnectFailure() {
+        String message = autoFailure;
+        autoFailure = null;
+        return message;
+    }
+
+    private void startAutoQueue(List<String> queue) {
+        autoQueue.clear();
+        autoQueue.addAll(queue);
+        autoFirst = AppPrefs.getBleMac(context);
+        autoFirstName = AppPrefs.getBleName(context);
+        autoAttempt = true;
+        connectNextKnown();
+    }
+
+    private void connectNextKnown() {
+        String mac = autoQueue.get(0);
+        autoFailures = 0;
+        AppPrefs.setBleDevice(context, mac, AppPrefs.getKnownBleName(context, mac));
         AppPrefs.setSourceType(context, AppPrefs.SOURCE_BLE);
-        log("Tracker encontrado: " + display + " (" + item.address + ")");
         doConnect();
+    }
+
+    private void giveUpAutoConnect(String reason) {
+        autoAttempt = false;
+        autoQueue.clear();
+        generation++;
+        closeTransport();
+        AppPrefs.setShouldReconnect(context, false);
+        // Los intentos con otros equipos no cambian cuál es el último usado.
+        if (!autoFirst.isEmpty()) {
+            AppPrefs.setBleDevice(context, autoFirst, autoFirstName);
+            ownCallsign = "";
+            ownCallsignSource = "";
+        }
+        autoFailure = reason;
+        failAutoDiscovery(reason);
     }
 
     private void cancelAutoScan() {
@@ -586,6 +621,11 @@ public class ConnectionController {
                 s.lastError = "";
                 if (!wasConnected || s.connectedSince == 0) s.connectedSince = System.currentTimeMillis();
                 snapshot = s;
+                autoAttempt = false;
+                if (AppPrefs.SOURCE_BLE.equals(s.sourceType)) {
+                    AppPrefs.addKnownBleTracker(context, AppPrefs.getBleMac(context),
+                            AppPrefs.getBleName(context));
+                }
                 log("Conectado: " + safeDetail);
                 notifyConnection();
                 break;
@@ -622,6 +662,18 @@ public class ConnectionController {
         ConnectionSnapshot s = new ConnectionSnapshot(snapshot);
         s.lastError = detail;
         resetTrackerGps(s);
+        if (autoAttempt && desired && gen == generation) {
+            // Al último usado se le da un segundo intento; a los demás, uno.
+            autoFailures++;
+            boolean saved = autoQueue.get(0).equalsIgnoreCase(autoFirst);
+            if (!(saved && autoFailures < 2 && AppPrefs.isAutoReconnect(context))) {
+                autoQueue.remove(0);
+                snapshot = s;
+                if (autoQueue.isEmpty()) giveUpAutoConnect("Tu último tracker no responde.");
+                else connectNextKnown();
+                return;
+            }
+        }
         if (desired && gen == generation && AppPrefs.isAutoReconnect(context)
                 && !AppPrefs.SOURCE_DEMO.equals(s.sourceType)) {
             s.state = ConnectionSnapshot.State.RECONNECTING;
@@ -696,7 +748,8 @@ public class ConnectionController {
 
     /**
      * Envía un mensaje APRS de texto al indicativo indicado a través del transporte activo.
-     * Solo lo usan las consultas de posición (?APRSP) mientras la pantalla «Ir a» está abierta.
+     * Solo lo usan las consultas de posición (?APRSP) mientras la pantalla «Ir a» está abierta;
+     * los mensajes del usuario van por {@link #sendChatMessage}.
      * Debe llamarse desde el hilo principal.
      */
     public boolean sendAprsMessage(String to, String text) {
@@ -718,6 +771,66 @@ public class ConnectionController {
             }
         }
         return ok;
+    }
+
+    // ------------------------------------------------------------------
+    // Mensajes de texto
+    // ------------------------------------------------------------------
+
+    /** Indicativo con el que se envían y reciben mensajes; vacío si aún no se conoce. */
+    public String getMessageCallsign() {
+        String own = getOwnCallsign().trim().toUpperCase(Locale.ROOT);
+        boolean demo = AppPrefs.SOURCE_DEMO.equals(AppPrefs.getSourceType(context));
+        return own.isEmpty() && demo ? DEMO_CALLSIGN : own;
+    }
+
+    public boolean canSendMessages() {
+        Transport t = transport;
+        return t != null && snapshot.state == ConnectionSnapshot.State.CONNECTED && t.supportsChat();
+    }
+
+    /** Envía un mensaje escrito por el usuario. Debe llamarse desde el hilo principal. */
+    public boolean sendChatMessage(String to, String text) {
+        if (Looper.myLooper() != Looper.getMainLooper() || !canSendMessages()) return false;
+        String peer = to == null ? "" : to.trim().toUpperCase(Locale.ROOT);
+        String clean = MessageRules.sanitize(text);
+        if (!MessageRules.isValidCallsign(peer) || clean.isEmpty()) return false;
+        boolean ok = transport.sendChat(peer, clean);
+        log((ok ? "TX mensaje a " : "No se pudo enviar el mensaje a ") + peer);
+        if (ok) messages.addOutgoing(peer, clean, messageOrigin());
+        return ok;
+    }
+
+    private String messageOrigin() {
+        return AppPrefs.SOURCE_DEMO.equals(snapshot.sourceType) ? "demo" : "live";
+    }
+
+    private void handleMessagePacket(ParsedPacket packet) {
+        if (packet.type != ParsedPacket.Type.MESSAGE) return;
+        String own = getMessageCallsign();
+        String text = packet.messageText == null ? "" : packet.messageText.trim();
+        String acked = MessageRules.ackedId(text);
+        if (packet.transmittedByTracker) {
+            if ("msg".equals(packet.trackerTxKind) && acked == null && !text.startsWith("?")) {
+                messages.onTransmitted(packet.addressee, text,
+                        MessageRules.cleanId(packet.messageId), messageOrigin());
+            }
+            return;
+        }
+        String from = packet.source == null ? "" : packet.source.trim().toUpperCase(Locale.ROOT);
+        if (own.isEmpty() || !own.equalsIgnoreCase(packet.addressee) || own.equals(from)) return;
+        if (acked != null) {
+            messages.onResult(from, acked,
+                    MessageRules.isReject(text) ? ChatMessage.REJECTED : ChatMessage.ACKED);
+        } else if (!text.isEmpty() && !text.startsWith("?")) {
+            receiveMessage(from, text, MessageRules.cleanId(packet.messageId));
+        }
+    }
+
+    private void receiveMessage(String from, String text, String id) {
+        if (messages.addIncoming(from, text, id, messageOrigin())) {
+            MessageNotifier.show(context, from, text);
+        }
     }
 
     /** Cancela las consultas pendientes (al salir de «Ir a» o al perder la conexión). */
@@ -745,6 +858,7 @@ public class ConnectionController {
             }
         }
         boolean stored = repository.record(packet, now, origin);
+        handleMessagePacket(packet);
         if (packet.transmittedByTracker) txEventsSeen = true;
 
         // Indicativo propio: las tramas que el propio tracker transmite lo delatan.
@@ -837,8 +951,15 @@ public class ConnectionController {
      */
     private void handleFirmwareLog(Transport source, int gen, String message) {
         if (source != transport || gen != generation) return;
+        // Respaldos por si la trama no llega: mensaje recibido y envío sin acuse.
+        String[] incoming = MessageRules.incomingFromLog(message);
+        if (incoming != null && !incoming[1].startsWith("?")) receiveMessage(incoming[0], incoming[1], "");
+        String[] lost = MessageRules.noAckFromLog(message);
+        if (lost != null) messages.onResult(lost[0], lost[1], ChatMessage.NO_ACK);
         AprsSoundRules.FirmwareAck ack = AprsSoundRules.parseFirmwareAck(message);
         if (ack == null) return;
+        messages.onResult(ack.callsign, MessageRules.idFromLog(message),
+                ack.kind == AprsSoundRules.AckKind.ACK ? ChatMessage.ACKED : ChatMessage.REJECTED);
         long now = System.currentTimeMillis();
         synchronized (ackRxSeenAt) {
             Long rxAt = ackRxSeenAt.get(ack.callsign);

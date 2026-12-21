@@ -2,21 +2,25 @@
 
 Aplicación Android **nativa y offline** para usar el teléfono como navegador con APRS. Se conecta a un tracker (Bluetooth LE, Bluetooth SPP) o a un digipeater/iGate de la red local, guarda las estaciones que oye y las dibuja sobre un mapa que no necesita internet.
 
-**[⬇ Descargar el APK (Releases)](https://github.com/miguelleonmanzano/APRS/releases)** · Versión 1.3.9 · Android 8.0 o superior
+**[⬇ Descargar el APK (Releases)](https://github.com/miguelleonmanzano/APRS/releases)** · Versión 1.10.1 · Android 8.0 o superior
 
-| Mapa | Navegador | Ir a |
+| Mapa | Navegar | Ir a |
 |---|---|---|
-| ![Mapa centrado en nuestra estación](docs/screenshots/01-mapa.png) | ![Navegador con ruta y flecha de avance](docs/screenshots/02-navegador.png) | ![Ir a una estación](docs/screenshots/03-ir-a.png) |
+| ![Mapa centrado en nuestra estación](docs/screenshots/01-mapa.png) | ![Navegar con ruta y flecha de avance](docs/screenshots/02-navegar.png) | ![Ir a un punto con la ruta recorrida](docs/screenshots/03-ir-a.png) |
 
-| Ficha de estación | Lista de nodos | Antigüedad |
+| Chincheta | Ficha de estación | Menú ☰ |
 |---|---|---|
-| ![Ficha con Seguir, Ruta e Ir a](docs/screenshots/04-ficha.png) | ![Lista de nodos](docs/screenshots/05-nodos.png) | ![Filtro de antigüedad](docs/screenshots/06-antiguedad.png) |
+| ![Chincheta con el botón Ir a](docs/screenshots/04-chincheta.png) | ![Ficha con Seguir, Ruta e Ir a](docs/screenshots/05-ficha.png) | ![Tráfico, Mapas y Configuración](docs/screenshots/06-menu.png) |
 
-| Equipo | Mapas offline | Descarga de una zona |
+| Tráfico | Mensajes | Configuración |
 |---|---|---|
-| ![Conexión y GPS del tracker](docs/screenshots/07-equipo.png) | ![Gestor de mapas](docs/screenshots/08-mapas.png) | ![Confirmación de descarga](docs/screenshots/09-descarga.png) |
+| ![Lista de estaciones](docs/screenshots/07-trafico.png) | ![Conversación](docs/screenshots/08-mensajes.png) | ![Conexión y GPS del tracker](docs/screenshots/09-configuracion.png) |
 
-> Capturas de la versión 1.3.9 en un emulador Android, con la fuente **Demostración** (estaciones simuladas `DEMO`) y una ubicación ficticia.
+| Mapas offline |
+|---|
+| ![Gestor de mapas](docs/screenshots/10-mapas.png) |
+
+> Capturas de la versión 1.10.1 en un emulador Android, con la fuente **Demostración** (estaciones simuladas `DEMO`) y una ubicación ficticia.
 
 ---
 
@@ -25,11 +29,15 @@ Aplicación Android **nativa y offline** para usar el teléfono como navegador c
 ### Mapa
 
 - **Nuestra estación** (la conectada) se dibuja **por encima de todas**, con **resplandor cian**, aunque quede fuera del filtro de antigüedad.
-- **Buscador** por indicativo, comentario, rol, provincia o coordenadas (`lat, lon`).
+- **Menú inferior del mapa**: **Navegar** (nuestro trazado a 1 km), **Ir a** (se elige la estación buscando por indicativo o comentario) y **Mensajes** (con el número de no leídos), y un botón ☰ con **Tráfico**, **Mapas** y **Configuración**. No hay barra de pestañas. Al abrir la app el mapa solo muestra dónde estamos, sin trazado.
 - Marcadores por tipo: tracker (azul, con flecha de rumbo), estación fija, digipeater, iGate y meteo. Cada etiqueta lleva el indicativo y la hora de su última trama.
 - **Ficha** al tocar una estación: datos, última trama, **Seguir**, **Ruta** (historial de posiciones) e **Ir a**.
 - Botones de zoom, mira (vuelve a nuestra estación) y altavoz (avisos sonoros).
-- **Indicadores GPS**: *GPS APRS* (el del tracker) y *GPS móvil* (el del teléfono), en verde si dan posición y en rojo si no, con el número de satélites.
+- **Fila de indicadores**, igual en todas las pantallas con mapa (Mapa, Ir a y Navegador), en este orden: **Bluetooth** con el indicativo de nuestro tracker (verde enlazado, rojo hasta que se conecta; en el Mapa, al tocarlo se abre la **configuración de dispositivos**), **GPS APRS** (el del tracker) y **GPS móvil** (verde si dan posición, rojo si no, con el número de satélites) y la **brújula del teléfono** (verde si funciona, rojo si no hay datos o es imprecisa).
+- **Chincheta**: una pulsación larga en el mapa la coloca; su botón **Ir a** abre la navegación hasta ese punto (sin transmitir nada). Tocar en otro sitio la quita.
+- **Ir a** dibuja además la ruta recorrida (la del tracker; si no la hay, la del teléfono mientras la pantalla está abierta).
+- **Conexión**: al abrir la app o pulsar **Conectar** busca el último tracker usado. Si no está, abre el emparejamiento con los dispositivos Bluetooth LE visibles. Al **Desconectar** también se muestran.
+- **Satélites del GPS APRS**: los da Chirptenna por NUS; los trackers LoRa APRS (CA2RXU) necesitan **Send GPS NMEA sentences** activado en el apartado Bluetooth de su configuración web.
 
 ### Reglas de encuadre
 
@@ -43,13 +51,15 @@ Con cada posición nueva se vuelve a aplicar la regla. Arrastrar el mapa la susp
 
 ### Navegador
 
-Pantalla que sigue a nuestra estación: flecha orientada según la última trayectoria, ruta recorrida en la última hora con su sentido de marcha, rumbo, velocidad, altitud y detalle de mapa disponible. No transmite nada.
+Pantalla que sigue a nuestra estación: flecha orientada según la última trayectoria y ruta recorrida en la última hora con su sentido de marcha. No muestra más información para dejar libre el mapa y no transmite nada.
 
 ### Ir a
 
-Distancia en línea recta, rumbo y punto cardinal hasta la última posición conocida del destino, usando el GPS del teléfono. No calcula rutas por calles.
+Distancia en línea recta, rumbo y punto cardinal hasta la última posición conocida del destino (o hasta una **chincheta** puesta con una pulsación larga en el mapa), usando el GPS del teléfono, y la ruta recorrida hasta el momento. La ficha del destino queda plegada en una línea; tócala para ver coordenadas, comentario, tu posición y el estado de la consulta. No calcula rutas por calles.
 
-### Equipo
+La flecha usa la brújula del teléfono (plano o levantado) y señala hacia dónde ir según cómo lo sostienes, con el texto «De frente» o «Gira N° a la derecha/izquierda». La flecha «Tú» del mapa indica hacia dónde miras. Sin sensor, la flecha se refiere al norte.
+
+### Configuración
 
 - **Fuentes de datos**:
 
@@ -65,22 +75,32 @@ Distancia en línea recta, rumbo y punto cardinal hasta la última posición con
 - Reconexión automática, centrado en mi estación, actividad reciente y borrado de datos.
 - Servicio en primer plano: sigue recibiendo con la pantalla apagada.
 
-### Nodos
+### Tráfico
 
 Lista con búsqueda y filtros (Todos, Trackers, Digipeaters, Fijos). Por defecto se muestran las estaciones oídas en las **últimas 6 horas**; se puede cambiar de 1 hora a 7 días.
+
+### Mensajes
+
+Botón **Mensajes** del menú (y botón «Mensaje» en la ficha de cada estación): conversaciones guardadas en el teléfono, contador de no leídos y aviso en la barra de estado.
+
+- **Enviar** requiere un tracker Chirptenna por Bluetooth LE (orden `msg` del canal NUS). El tracker transmite, repite hasta recibir el acuse y acusa él mismo los mensajes que llegan.
+- **Recibir**: se guardan los mensajes dirigidos a nuestro indicativo que entregue cualquier fuente.
+- Hasta 67 caracteres ASCII (las tildes y la «ñ» se envían sin ellas).
+- Estados: enviando, recibido (acuse), rechazado, sin acuse, sin confirmar (se envió otro antes de llegar el acuse; el tracker solo sigue un envío).
+- En la fuente Demostración el envío y la respuesta son simulados.
 
 ### Avisos sonoros
 
 | Sonido | Significado |
 |---|---|
-| Agudo corto | Transmisión de nuestra baliza |
+| Agudo corto | Transmisión de nuestra baliza o de un mensaje |
 | Agudo largo | Transmisión de la consulta `?APRSP` (pide respuesta) |
-| Grave corto | Recepción de cualquier otra estación |
+| Grave corto | Recepción de cualquier otra estación, incluidos mensajes y sus acuses |
 | Grave largo | Respuesta del destino a nuestra consulta `?APRSP` |
 
 ### Qué transmite
 
-La app solo escucha, con una excepción: mientras la pantalla **Ir a** está abierta envía por radio la consulta de posición **`?APRSP`** al destino (al entrar y cada 5 minutos), a través del canal NUS del tracker y con ruta `WIDE1-1`. No usa APRS-IS, cuentas ni servidores.
+La app solo transmite en dos casos: los mensajes que envíes tú y, mientras la pantalla **Ir a** está abierta, por radio la consulta de posición **`?APRSP`** al destino (al entrar y cada 5 minutos), a través del canal NUS del tracker y con ruta `WIDE1-1`. No usa APRS-IS, cuentas ni servidores.
 
 ### Mapas offline
 
@@ -93,13 +113,13 @@ La app solo escucha, con una excepción: mientras la pantalla **Ir a** está abi
 
 ## Instalación
 
-Descarga `APRS-Navigator-1.3.9.apk` de [Releases](https://github.com/miguelleonmanzano/APRS/releases) y ábrelo en el teléfono (permitiendo instalar apps desconocidas), o usa:
+Descarga `APRS-Navigator-1.10.1.apk` de [Releases](https://github.com/miguelleonmanzano/APRS/releases) y ábrelo en el teléfono (permitiendo instalar apps desconocidas), o usa:
 
 ```bash
-adb install -r APRS-Navigator-1.3.9.apk
+adb install -r APRS-Navigator-1.10.1.apk
 ```
 
-SHA-256: `58308749a7157b16440a2ce30f0de5fbf4b7317e58b46390a622eff93793ee93`
+SHA-256: `4bcda0de5992bb2960806956ab302ea81d918c931c07d4cdf67f4cf39e4fea17`
 
 Es una compilación *debug*, firmada con la clave de depuración de Android.
 
@@ -111,7 +131,7 @@ Requisitos: JDK 17 y Android SDK con plataforma 35. Gradle va incluido (wrapper)
 
 ```bash
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
-./gradlew testDebugUnitTest      # 84 pruebas unitarias
+./gradlew testDebugUnitTest      # 92 pruebas unitarias
 ./gradlew lintDebug
 ```
 
@@ -126,11 +146,11 @@ app/src/main/java/es/aprsnavigator/app/
 ├── map/       # Teselas, descargas y proveedor offline (osmdroid)
 ├── model/     # Nodo, posición, paquete, estado GPS
 ├── service/   # Conexión, transportes (BLE, SPP, TCP, demo), sonidos y servicio
-└── ui/        # Mapa, Navegador, Ir a, Nodos, Mapas y Equipo
+└── ui/        # Mapa, Navegador, Ir a, Tráfico, Mensajes, Mapas y Configuración
 ```
 
 ---
 
 ## Licencia
 
-Código bajo licencia [MIT](../LICENSE). La cartografía incluida (`albacete.mbtiles`) y las capturas de mapa son © Instituto Geográfico Nacional de España (CC BY 4.0) y no quedan cubiertas por la licencia MIT. osmdroid se distribuye bajo Apache 2.0.
+Código bajo licencia [MIT](LICENSE). La cartografía incluida (`albacete.mbtiles`) y las capturas de mapa son © Instituto Geográfico Nacional de España (CC BY 4.0) y no quedan cubiertas por la licencia MIT. osmdroid se distribuye bajo Apache 2.0.

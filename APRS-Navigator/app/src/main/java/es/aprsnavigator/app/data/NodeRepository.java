@@ -340,6 +340,11 @@ public class NodeRepository {
         return null;
     }
 
+    /** Base compartida con los mensajes. */
+    public AprsDatabase getDatabase() {
+        return helper;
+    }
+
     public synchronized void deleteAllNodes() {
         db.beginTransaction();
         try {

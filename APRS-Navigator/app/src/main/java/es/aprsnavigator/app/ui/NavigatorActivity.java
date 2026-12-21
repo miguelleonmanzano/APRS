@@ -18,10 +18,6 @@ import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
-import org.osmdroid.api.IGeoPoint;
-import org.osmdroid.events.MapListener;
-import org.osmdroid.events.ScrollEvent;
-import org.osmdroid.events.ZoomEvent;
 import org.osmdroid.util.BoundingBox;
 import org.osmdroid.util.GeoPoint;
 import org.osmdroid.views.MapView;
@@ -38,7 +34,6 @@ import es.aprsnavigator.app.data.NodeRepository;
 import es.aprsnavigator.app.data.ProvinceCatalog;
 import es.aprsnavigator.app.databinding.ActivityNavigatorBinding;
 import es.aprsnavigator.app.map.OfflineMapManager;
-import es.aprsnavigator.app.map.TileMath;
 import es.aprsnavigator.app.model.AprsNode;
 import es.aprsnavigator.app.model.AprsPosition;
 import es.aprsnavigator.app.model.ConnectionSnapshot;
@@ -88,7 +83,6 @@ public class NavigatorActivity extends AppCompatActivity {
             handler.postDelayed(this, TICK_MS);
         }
     };
-    private final Runnable viewInfoRunnable = this::refreshViewInfo;
     private final Runnable refreshRunnable = this::refreshTarget;
     private final NodeRepository.Listener repositoryListener = () -> {
         // Varios paquetes en el mismo ciclo de mensajes se resuelven con una sola lectura.
@@ -108,18 +102,6 @@ public class NavigatorActivity extends AppCompatActivity {
             // El navegador no muestra registro.
         }
     };
-
-    /** Repinta la información de encuadre tras un golpe de zoom o un arrastre. */
-    private void scheduleViewInfo() {
-        handler.removeCallbacks(viewInfoRunnable);
-        handler.postDelayed(viewInfoRunnable, 250L);
-    }
-
-    private void refreshViewInfo() {
-        if (binding == null) return;
-        updateViewInfo();
-        updateCoverage();
-    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -178,23 +160,9 @@ public class NavigatorActivity extends AppCompatActivity {
                 if (autoFollow) {
                     autoFollow = false;
                     updateCenterButton();
-                    updateState();
                 }
             }
             return false;
-        });
-        mapView.setMapListener(new MapListener() {
-            @Override
-            public boolean onScroll(ScrollEvent event) {
-                scheduleViewInfo();
-                return false;
-            }
-
-            @Override
-            public boolean onZoom(ZoomEvent event) {
-                scheduleViewInfo();
-                return false;
-            }
         });
     }
 
@@ -210,13 +178,11 @@ public class NavigatorActivity extends AppCompatActivity {
         autoFollow = true;
         updateCenterButton();
         if (followNode(true)) {
-            updateState();
             return;
         }
         Province albacete = ProvinceCatalog.albacete();
         mapView.zoomToBoundingBox(new BoundingBox(albacete.maxLat, albacete.maxLon,
                 albacete.minLat, albacete.minLon), false, UiUtils.dp(this, 18));
-        updateState();
         Toast.makeText(this, node == null || ownCallsign.isEmpty()
                 ? R.string.navigator_no_nodes : R.string.navigator_no_position_toast, Toast.LENGTH_SHORT).show();
     }
@@ -284,8 +250,6 @@ public class NavigatorActivity extends AppCompatActivity {
 
     private void frameOnce() {
         followNode(true);
-        updateViewInfo();
-        updateCoverage();
     }
 
     /** Centra el mapa en nuestro nodo; con {@code applyZoom} ajusta la vista de 1 km. */
@@ -310,10 +274,6 @@ public class NavigatorActivity extends AppCompatActivity {
 
     private void updateCards() {
         updateTopCard();
-        updateState();
-        updateDetails();
-        updateViewInfo();
-        updateCoverage();
     }
 
     private void updateTopCard() {
@@ -344,103 +304,6 @@ public class NavigatorActivity extends AppCompatActivity {
         }
     }
 
-    private void updateState() {
-        if (binding == null) return;
-        int color;
-        if (ownCallsign.isEmpty()) {
-            binding.navigatorState.setText(R.string.navigator_no_nodes);
-            color = R.color.status_gray;
-        } else if (node == null) {
-            binding.navigatorState.setText(getString(R.string.navigator_waiting_packets, ownCallsign));
-            color = R.color.status_amber;
-        } else if (!node.isPositioned()) {
-            binding.navigatorState.setText(getString(R.string.navigator_waiting_position, ownCallsign));
-            color = R.color.status_amber;
-        } else if (autoFollow) {
-            binding.navigatorState.setText(getString(R.string.navigator_following, ownCallsign));
-            color = R.color.status_green;
-        } else {
-            binding.navigatorState.setText(R.string.navigator_free_map);
-            color = R.color.status_blue;
-        }
-        UiUtils.tintBackground(binding.navigatorStateDot, ContextCompat.getColor(this, color));
-        binding.navigatorSourceNote.setText(usingOwnCallsign
-                ? getString(R.string.navigator_source_own,
-                        UiUtils.ownCallsignSourceLabel(this, ownCallsignSource))
-                : getString(R.string.navigator_source_latest));
-    }
-
-    private void updateDetails() {
-        if (binding == null) return;
-        if (node != null && node.isPositioned()) {
-            StringBuilder position = new StringBuilder()
-                    .append(GeoUtils.formatLat(node.lat)).append(" · ").append(GeoUtils.formatLon(node.lon));
-            if (node.speedKnots != null) {
-                position.append(" · ").append(getString(R.string.navigator_speed, UiUtils.speedKmh(node.speedKnots)));
-            }
-            if (node.altitudeMeters != null) {
-                position.append(getString(R.string.navigator_altitude, Math.round(node.altitudeMeters.floatValue())));
-            }
-            binding.navigatorPosition.setText(position);
-        } else {
-            binding.navigatorPosition.setText(R.string.node_no_position_short);
-        }
-        if (path.size() > 1) {
-            binding.navigatorRoute.setText(getString(R.string.navigator_route_line,
-                    GeoUtils.formatDistance(TrackGeometry.pathLengthKm(path)),
-                    path.size(), formatDuration(TrackGeometry.pathDurationMs(path))));
-        } else {
-            binding.navigatorRoute.setText(R.string.navigator_route_empty);
-        }
-    }
-
-    private String formatDuration(long millis) {
-        long minutes = Math.round(millis / 60000.0);
-        if (minutes < 1) return getString(R.string.navigator_duration_now);
-        if (minutes < 60) return getString(R.string.navigator_duration_minutes, (int) minutes);
-        long hours = minutes / 60;
-        long rest = minutes % 60;
-        return rest == 0
-                ? getString(R.string.navigator_duration_hours_exact, (int) hours)
-                : getString(R.string.navigator_duration_hours, (int) hours, (int) rest);
-    }
-
-    private void updateViewInfo() {
-        if (binding == null || mapView == null) return;
-        int width = mapView.getWidth();
-        if (width <= 0 || !mapView.isLayoutOccurred()) {
-            binding.navigatorView.setText("");
-            return;
-        }
-        double zoom = mapView.getZoomLevelDouble();
-        double meters = TileMath.viewWidthMeters(zoom, mapView.getMapCenter().getLatitude(), width);
-        if (Double.isNaN(meters)) {
-            binding.navigatorView.setText("");
-            return;
-        }
-        binding.navigatorView.setText(getString(R.string.navigator_view_line,
-                GeoUtils.formatDistance(meters / 1000.0),
-                String.format(Locale.getDefault(), "%.1f", zoom)));
-    }
-
-    /** Avisa cuando la vista se está ampliando por encima del detalle guardado. */
-    private void updateCoverage() {
-        if (binding == null || mapView == null || !mapView.isLayoutOccurred()) return;
-        IGeoPoint center = mapView.getMapCenter();
-        int stored = mapManager.getMaxStoredZoom(center.getLatitude(), center.getLongitude());
-        int needed = (int) Math.floor(mapView.getZoomLevelDouble());
-        if (stored < 0) {
-            binding.navigatorCoverage.setText(R.string.navigator_coverage_none);
-            binding.navigatorCoverage.setTextColor(ContextCompat.getColor(this, R.color.error));
-        } else if (stored >= needed) {
-            binding.navigatorCoverage.setText(getString(R.string.navigator_coverage_full, stored));
-            binding.navigatorCoverage.setTextColor(ContextCompat.getColor(this, R.color.on_surface_variant));
-        } else {
-            binding.navigatorCoverage.setText(getString(R.string.navigator_coverage_scaled, stored));
-            binding.navigatorCoverage.setTextColor(ContextCompat.getColor(this, R.color.status_amber));
-        }
-    }
-
     // ------------------------------------------------------------------
     // Ciclo de vida
     // ------------------------------------------------------------------
@@ -461,7 +324,6 @@ public class NavigatorActivity extends AppCompatActivity {
         super.onPause();
         handler.removeCallbacks(ticker);
         handler.removeCallbacks(refreshRunnable);
-        handler.removeCallbacks(viewInfoRunnable);
         repository.removeListener(repositoryListener);
         if (controller != null) controller.removeListener(connectionListener);
         if (mapView != null) mapView.onPause();

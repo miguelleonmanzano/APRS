@@ -17,6 +17,9 @@ import org.osmdroid.views.MapView;
 import org.osmdroid.views.Projection;
 import org.osmdroid.views.overlay.Overlay;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import es.aprsnavigator.app.R;
 import es.aprsnavigator.app.model.AprsNode;
 
@@ -47,6 +50,8 @@ public class NavigationOverlay extends Overlay {
     private float userBearing = Float.NaN;
     private AprsNode target;
     private AprsNode own;
+    private List<GeoPoint> route = new ArrayList<>();
+    private final Paint routePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final OwnGlow ownGlow;
 
     public NavigationOverlay(Context context) {
@@ -66,6 +71,12 @@ public class NavigationOverlay extends Overlay {
         linePaint.setColor(colorPrimary);
         linePaint.setStrokeCap(Paint.Cap.ROUND);
         linePaint.setPathEffect(new DashPathEffect(new float[]{dp(10f), dp(7f)}, 0f));
+
+        routePaint.setStyle(Paint.Style.STROKE);
+        routePaint.setStrokeWidth(dp(4f));
+        routePaint.setColor(ContextCompat.getColor(context, R.color.role_tracker));
+        routePaint.setStrokeCap(Paint.Cap.ROUND);
+        routePaint.setStrokeJoin(Paint.Join.ROUND);
 
         strokePaint.setStyle(Paint.Style.STROKE);
         strokePaint.setStrokeWidth(dp(2f));
@@ -105,6 +116,11 @@ public class NavigationOverlay extends Overlay {
         this.target = target;
     }
 
+    /** Ruta recorrida hasta ahora. */
+    public void setRoute(List<GeoPoint> route) {
+        this.route = route;
+    }
+
     /** Estación conectada por Bluetooth (puede ser null si no tiene posición). */
     public void setOwn(AprsNode own) {
         this.own = own;
@@ -120,6 +136,18 @@ public class NavigationOverlay extends Overlay {
             targetPoint = projection.toPixels(new GeoPoint(target.lat, target.lon), null);
         }
         Point userPoint = user == null ? null : projection.toPixels(user, null);
+
+        if (route.size() > 1) {
+            Path path = new Path();
+            Point p = new Point();
+            for (int i = 0; i < route.size(); i++) {
+                projection.toPixels(route.get(i), p);
+                if (i == 0) path.moveTo(p.x, p.y);
+                else path.lineTo(p.x, p.y);
+            }
+            canvas.drawPath(path, lineCasing);
+            canvas.drawPath(path, routePaint);
+        }
 
         // 1) Línea de rumbo entre la posición actual y el destino.
         if (userPoint != null && targetPoint != null) {
@@ -182,7 +210,9 @@ public class NavigationOverlay extends Overlay {
 
     private void drawTargetLabel(Canvas canvas, MapView mapView, float x, float y, AprsNode node) {
         String title = node.callsign;
-        String time = UiUtils.formatLastPacketTime(context, node.lastSeen, System.currentTimeMillis());
+        // La chincheta no es una estación: no tiene hora de trama.
+        String time = node.lastSeen == 0 ? context.getString(R.string.nav_pin_role)
+                : UiUtils.formatLastPacketTime(context, node.lastSeen, System.currentTimeMillis());
         Paint.FontMetrics fm1 = titlePaint.getFontMetrics();
         Paint.FontMetrics fm2 = timePaint.getFontMetrics();
         float padH = dp(6f);

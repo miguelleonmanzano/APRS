@@ -1,0 +1,17 @@
+[Unit]
+Description=APRS LoRa realtime map + OpenWebRX collector
+After=network-online.target openwebrx.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=@APRS_USER@
+Group=@APRS_USER@
+WorkingDirectory=@APRS_DIR@
+ExecStart=/usr/bin/python3 @APRS_DIR@/app.py
+EnvironmentFile=@APRS_DATA@/aprs-web.env
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

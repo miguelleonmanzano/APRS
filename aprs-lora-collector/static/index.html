@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__SITE_TITLE__</title>
+<link rel="stylesheet" href="static/vendor/leaflet.css">
+<link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <div class="brand"><span class="brand-main"><span class="brand-titletext">__SITE_TITLE__</span><span class="brand-call">EA5KGJ</span></span><span class="sub">red en tiempo real</span></div>
+    <button id="btn-info" class="info-btn" title="Información" aria-label="Información">i</button>
+    <button id="btn-stats" class="info-btn" title="Estadísticas" aria-label="Estadísticas">📊</button>
+    <button id="btn-panel" class="info-btn" title="Panel de tramas recientes" aria-label="Panel de tramas">📋</button>
+    <div class="controls">
+      <div class="controls-row">
+        <button data-range="live" class="active">● En vivo</button>
+        <button data-range="15m">15 min</button>
+        <button data-range="hour">Hora</button>
+        <button data-range="6h">6 h</button>
+        <button data-range="12h">12 h</button>
+        <button data-range="day">Día</button>
+        <button data-range="week">Semana</button>
+        <button data-range="month">Mes</button>
+        <button data-range="total">Total</button>
+      </div>
+      <div class="controls-row">
+        <div class="mode-seg" role="group" aria-label="Modo de vista">
+          <button id="btn-digipeaters" class="digi-toggle" title="DIGIPEATERS · Vista normal (En vivo)" aria-label="DIGIPEATERS: vista normal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/><path d="M12 14v7"/></svg>DIGIPEATERS</button>
+          <button id="btn-trackers24" class="tracker-toggle" title="TRACKER 24 HORAS · Mostrar las posiciones de los trackers de las últimas 24 horas" aria-label="TRACKER 24 HORAS"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.8 L14.9 8.4 L22 9.2 L16.7 14 L18.2 21.2 L12 17.4 L5.8 21.2 L7.3 14 L2 9.2 L9.1 8.4 Z"/><text x="12" y="16.5" text-anchor="middle" font-size="11.5" font-weight="800" font-family="Arial,sans-serif">T</text></svg>TRACKER 24 HORAS</button>
+          <button id="btn-sdr-filter" class="sdr-toggle" title="COBERTURA SDR RX · Cobertura del SDR en todos los rangos, cambiando cada 1,5 s" aria-label="COBERTURA SDR RX"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4.5 10a11 11 0 0 1 15 0"/><path d="M7.5 14a6.5 6.5 0 0 1 9 0"/><circle cx="12" cy="18" r="1.6" fill="currentColor" stroke="none"/></svg>COBERTURA SDR RX</button>
+        </div>
+      </div>
+    </div>
+    <div class="searchwrap">
+      <input id="search" type="search" placeholder="Buscar indicativo…" autocomplete="off" spellcheck="false" aria-label="Buscar indicativo">
+      <button id="btn-clear-filter" class="clear-filter" hidden title="Quitar el filtro de indicativo">✕ Borrar filtro</button>
+      <div id="suggest" class="suggest" hidden></div>
+    </div>
+    <div class="stats">
+      <span id="stat-frames">0</span> tramas ·
+      <span id="stat-nodes">0</span> nodos ·
+      <span id="stat-links">0</span> enlaces ·
+      <span id="stat-routes">0</span> rutas/min ·
+      <span id="stat-age" class="age">—</span>
+      <span id="stat-tracks" class="trackchip" hidden title="Rutas de estaciones activas — clic para quitar todas">rutas: 0</span>
+      <span id="stat-sdr" class="sdrstate" title="estado del SDR">SDR: —</span>
+      <span id="sdr-busy-note" class="sdr-busy-note" hidden></span>
+      <span id="live-dot" class="dot" title="conexión en vivo"></span>
+    </div>
+  </header>
+  <main>
+    <div id="map-wrap">
+      <div id="map"></div>
+      <div id="info-panel" class="info-panel" hidden>
+        <div class="info-card">
+          <div class="info-head">
+            <span>Información</span>
+            <button id="btn-info-close" class="info-close">Cerrar</button>
+          </div>
+          <div class="info-body">
+            <p><b>__SITE_TITLE__</b> — los datos se extraen directamente del aire con un receptor SDR (RTL-SDR) en 433,775 MHz, a través de OpenWebRX+, que demodula las tramas LoRa APRS. Esta aplicación recoge esas tramas, las clasifica y las depura, las guarda en una base de datos local y a partir de ellas construye la red en tiempo real, los recorridos de los trackers y las estadísticas que muestra.</p>
+            <ul>
+              <li><b>Recepción y gestión de paquetes</b>: la aplicación actúa como un cliente más de OpenWebRX+ (conexión websocket propia) y selecciona el perfil de recepción LoRa APRS en 433,775 MHz, del que recibe en tiempo real las tramas ya decodificadas por el SDR. De cada trama se extraen indicativo origen y destino, ruta de repetidores, posición con altitud, velocidad y rumbo cuando los hay, comentario, símbolo, tipo (posición, mensaje, boletín, estado o meteorología) y medidas de recepción (SNR y desvío de frecuencia del AFC). Antes de guardarla, la trama pasa un control de calidad: se descartan las posiciones imposibles (a más de 1000 km del receptor), los indicativos con CRC corrupto solo se corrigen si la evidencia apunta a una única estación conocida, y las tramas ya vistas se ignoran. Todo se almacena en una base de datos SQLite local, con retención por defecto de 365 días y un techo de 256 MB (las tramas más antiguas se van eliminando periódicamente). A partir de esos datos el programa clasifica cada estación (SDR, digipeater si su comentario dice «digi»/«iGate» o ha repetido al menos 10 tramas en el periodo, o estación normal), detecta las tramas que llegan por TCP-IP —conservando qué estación las lanzó después por RF— y construye la red, los recorridos y las estadísticas. En los recorridos se descartan además los saltos que implicarían más de 300 km/h, y las posiciones consecutivas idénticas (balizas de una estación parada) se colapsan en un solo punto que conserva todos los repetidores que entregaron esa posición.</li>
+              <li><b>Rangos y vistas</b>: las consultas se hacen sobre la base de datos por periodo: En vivo (la última trama recibida y su ruta), 15 min, Hora, 6 h, 12 h, Día, Semana, Mes y Total (toda la red del periodo). La vista «tracker 24 horas» es independiente y trabaja solo con las posiciones de las últimas 24 h de las estaciones consideradas tracker.</li>
+              <li><b>Mapa de la red</b>: representa las estaciones y los enlaces construidos desde las rutas de las tramas del periodo, con la última posición conocida de cada estación que tiene posición; en «En vivo» es la red de la última trama (emisora, repetidores y SDR). Una estación sin posición no es un nodo del grafo, aunque sus tramas sí constan en el listado. Las estaciones que comparten prácticamente el mismo punto (~100 m) se agrupan en un clúster. El último tramo de cada ruta, el que llega al SDR, se distingue del resto, y en las tramas de origen TCP-IP se identifica la emisora original y la estación que la lanzó por RF. La etiqueta de una estación muestra su indicativo y, cuando está en directo, su papel en la trama (origen, directo SDR o repite).</li>
+              <li><b>Trackers</b>: se considera tracker a todo indicativo con SSID 1–15 (sin SSID o SSID 0, nunca; el SDR tampoco) que se está moviendo, aunque el SSID sea 10–15 por un error de configuración o aunque sea un digi en movimiento: manda el cambio entre sus últimas posiciones (comparadas con 5 decimales). Si sus últimas posiciones son idénticas es una estación fija: tras 5 balizas iguales en SSID 1–9 (con menos de 5 todavía cuenta como tracker) y en cuanto todas las observadas son iguales en SSID 10–15 (nunca es tracker). La clasificación se recalcula con cada posición nueva, sin guardarse en la base de datos: al moverse vuelve a ser tracker y al quedarse fijo 5 balizas deja de serlo. Su recorrido se dibuja con un color propio por tracker, omitiendo los puntos a menos de 75 m del anterior dibujado; si no se ha alejado más de 100 m de su primera posición del día solo se dibuja su estrella. El último punto del recorrido dibujado siempre es el más reciente de los datos consultados, y la etiqueta de la estrella muestra su hora. Cada punto conserva la posición, la hora y la cadena que lo entregó al SDR («Directo → SDR» o «Repetido por … → SDR»). El programa mantiene resaltada la etiqueta del tracker con la posición más reciente hasta que otro tracker transmite, muestra la ruta de cada trama nueva de un tracker durante 3 segundos y encuadra su recorrido durante 5 segundos antes de volver a la vista anterior. Un tracker puede mostrarse aislado (solo su recorrido y su ficha) y volver al conjunto de trackers sin perder los datos.</li>
+              <li><b>Buscar indicativo y foco</b>: el buscador trabaja sobre los indicativos conocidos, con coincidencia parcial de texto sobre indicativo, destino, ruta y comentario: las estaciones y tramas que no coinciden quedan fuera de la vista. Al seleccionar una estación, el programa calcula su red de contactos (su «foco») en el rango activo —en «En vivo», el último minuto— y su ficha con primera/última vez, estado y estadísticas del rango (en «En vivo», los contadores de la ficha corresponden a las últimas 24 h). En la vista de trackers 24 h, seleccionar un tracker lo aísla como si se tratara su estrella, en vez de abrir su red de contactos.</li>
+              <li><b>Rutas</b>: las rutas en directo son la cadena de repetidores de la última trama (emisora → repetidores → SDR). Para cualquier estación, el programa puede reconstruir su trayectoria completa en el rango elegido a partir de sus posiciones almacenadas.</li>
+              <li><b>Panel de tramas</b>: es el registro continuo de las tramas recibidas, en orden de llegada, con su tipo (✉ mensajes, 📢 boletines, ℹ estados, 🌡 meteorología). En la vista de trackers 24 h solo recoge las posiciones emitidas por trackers; al aislar un tracker, su ficha ocupa el lugar de la lista. El panel incluye además la leyenda de símbolos y la fecha de la primera trama guardada en la base de datos.</li>
+              <li><b>Estadísticas</b>: se calculan sobre la base de datos y se refrescan cada 30 segundos: volumen de tramas por hora y por día, estaciones, digipeaters y tipos de trama; la variación de frecuencia (desvío medio y máximo del AFC respecto a 433,775 MHz, en Hz y ppm, de peor a mejor oscilador, hasta 50 estaciones con al menos 3 tramas en 7 días); y los récords de los últimos 7 días (mayor salto, estación más lejana y más activa, digipeater más usado, mejor SNR, menor y mayor desvío, hora punta de las últimas 24 h y día punta de los últimos 30 días).</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div id="stats-panel" class="info-panel" hidden>
+        <div class="info-card stats-card">
+          <div class="info-head">
+            <span>Estadísticas de la red</span>
+            <span class="stats-head-btns">
+              <button id="btn-stats-refresh" class="info-close">Actualizar</button>
+              <button id="btn-stats-close" class="info-close">Cerrar</button>
+            </span>
+          </div>
+          <div class="stats-tabs" id="stats-tabs" role="tablist" aria-label="Secciones de estadísticas">
+            <button class="stats-tab active" data-stats-tab="hour" role="tab" aria-selected="true">Tramas por hora</button>
+            <button class="stats-tab" data-stats-tab="day" role="tab" aria-selected="false">Tramas por día</button>
+            <button class="stats-tab" data-stats-tab="stations" role="tab" aria-selected="false">Estaciones</button>
+            <button class="stats-tab" data-stats-tab="digis" role="tab" aria-selected="false">Digipeaters</button>
+            <button class="stats-tab" data-stats-tab="types" role="tab" aria-selected="false">Tipos de trama</button>
+            <button class="stats-tab" data-stats-tab="freq" role="tab" aria-selected="false">Variación de frecuencia</button>
+            <button class="stats-tab" data-stats-tab="records" role="tab" aria-selected="false">Récords</button>
+          </div>
+          <div id="stats-summary" class="stat-chips stats-summary"></div>
+          <div class="info-body" id="stats-body">Cargando…</div>
+        </div>
+      </div>
+    </div>
+    <aside id="panel">
+      <div class="panel-head">
+        <span id="panel-title">Tramas recientes</span>
+        <span id="panel-count" class="muted"></span>
+      </div>
+      <div id="station-info" class="station-info" hidden></div>
+      <div id="frames-list"></div>
+      <div id="dbinfo" class="dbinfo">Datos desde: —</div>
+      <div class="legend">
+        <span class="lg"><i class="dot-node"></i> estación</span>
+        <span class="lg"><svg class="lg-arrow" viewBox="0 0 24 24"><path d="M12 1.8 L14.9 8.4 L22 9.2 L16.7 14 L18.2 21.2 L12 17.4 L5.8 21.2 L7.3 14 L2 9.2 L9.1 8.4 Z"/><text x="12" y="16.2" text-anchor="middle" font-size="11.5" font-weight="800" fill="#0b1220">T</text></svg> tracker</span>
+        <span class="lg"><i class="dot-digi"></i> digipeater</span>
+        <span class="lg"><i class="dot-rx"></i> SDR</span>
+        <span class="lg"><i class="line"></i> repetidor</span>
+        <span class="lg"><i class="line dash"></i> escucha</span>
+        <span class="lg"><i class="line route"></i> ruta 60s</span>
+        <span class="lg"><i class="line track"></i> historial</span>
+        <span class="lg"><i class="line move"></i> recorrido</span>
+      </div>
+    </aside>
+  </main>
+</div>
+<script src="static/vendor/leaflet.js"></script>
+<script>window.APRS_CONFIG = {rxLat: __RX_LAT__, rxLon: __RX_LON__};</script>
+<script src="static/app.js"></script>
+</body>
+</html>

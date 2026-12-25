@@ -116,12 +116,52 @@ public class ConnectionFragment extends Fragment {
                 }
             });
 
+    // Tras elegir un tracker de la lista y conectar, se vuelve al mapa a los 10 s con cuenta atrás.
+    private static final int AUTO_LEAVE_SECONDS = 10;
+    private final android.os.Handler leaveHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean autoLeaveArmed;
+    private int leaveSecondsLeft;
+    private final Runnable leaveTick = new Runnable() {
+        @Override
+        public void run() {
+            if (binding == null || !isAdded()) return;
+            leaveSecondsLeft--;
+            if (leaveSecondsLeft <= 0) {
+                stopAutoLeave();
+                if (getActivity() instanceof MainActivity) ((MainActivity) getActivity()).openTab(R.id.nav_map);
+                return;
+            }
+            binding.connectionTitle.setText(getString(R.string.connection_title_countdown, leaveSecondsLeft));
+            leaveHandler.postDelayed(this, 1000L);
+        }
+    };
+
+    private void startAutoLeave() {
+        if (binding == null || leaveSecondsLeft > 0) return;
+        autoLeaveArmed = false;
+        leaveSecondsLeft = AUTO_LEAVE_SECONDS;
+        binding.connectionTitle.setText(getString(R.string.connection_title_countdown, leaveSecondsLeft));
+        leaveHandler.postDelayed(leaveTick, 1000L);
+    }
+
+    private void stopAutoLeave() {
+        leaveHandler.removeCallbacks(leaveTick);
+        leaveSecondsLeft = 0;
+        if (binding != null) binding.connectionTitle.setText(R.string.connection_title);
+    }
+
     private final ConnectionController.Listener controllerListener = new ConnectionController.Listener() {
         @Override
         public void onConnectionChanged(ConnectionSnapshot snapshot) {
             if (binding != null) {
                 syncSourceFromPrefs();
                 updateStatus(snapshot);
+                if (snapshot.state == ConnectionSnapshot.State.CONNECTED) {
+                    if (autoLeaveArmed) startAutoLeave();
+                } else if (leaveSecondsLeft > 0 || snapshot.state == ConnectionSnapshot.State.ERROR) {
+                    stopAutoLeave();
+                    autoLeaveArmed = snapshot.state != ConnectionSnapshot.State.ERROR && autoLeaveArmed;
+                }
             }
         }
 
@@ -259,7 +299,12 @@ public class ConnectionFragment extends Fragment {
         String detail;
         switch (s.state) {
             case CONNECTED:
-                stateText = getString(R.string.connection_status_line, getString(R.string.connection_state_connected), s.sourceLabel);
+                // «Conectado · EA5XXX-7 · Bluetooth LE»: el indicativo va antes del tipo de conexión.
+                String own = controller.getOwnCallsign().trim();
+                String source = own.isEmpty() ? s.sourceLabel
+                        : getString(R.string.connection_status_line, own, s.sourceLabel);
+                stateText = getString(R.string.connection_status_line,
+                        getString(R.string.connection_state_connected), source);
                 detail = s.detail == null || s.detail.isEmpty() ? s.sourceLabel : s.detail;
                 break;
             case CONNECTING:
@@ -628,7 +673,20 @@ public class ConnectionFragment extends Fragment {
         if (bleScanner.isScanning()) return;
         scanItems.clear();
         scanLabels.clear();
-        scanAdapter = new ArrayAdapter<>(requireContext(), android.R.layout.simple_list_item_1, scanLabels);
+        // Los trackers ya conectados antes y visibles ahora van los primeros y en negrita.
+        final Set<String> known = AppPrefs.getKnownBleTrackers(requireContext());
+        scanAdapter = new ArrayAdapter<String>(requireContext(), android.R.layout.simple_list_item_1, scanLabels) {
+            @Override
+            public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                View v = super.getView(position, convertView, parent);
+                if (v instanceof android.widget.TextView && position < scanItems.size()) {
+                    boolean isKnown = known.contains(scanItems.get(position).address.toUpperCase(java.util.Locale.ROOT));
+                    ((android.widget.TextView) v).setTypeface(null, isKnown
+                            ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+                }
+                return v;
+            }
+        };
         AlertDialog.Builder builder = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.ble_scan_title_progress)
                 .setAdapter(scanAdapter, (d, which) -> {
@@ -658,8 +716,11 @@ public class ConnectionFragment extends Fragment {
                 if (binding == null) return;
                 scanItems.clear();
                 scanItems.addAll(items);
+                scanItems.sort((a, b) -> Boolean.compare(
+                        known.contains(b.address.toUpperCase(java.util.Locale.ROOT)),
+                        known.contains(a.address.toUpperCase(java.util.Locale.ROOT))));
                 scanLabels.clear();
-                for (BleScanner.Item item : items) scanLabels.add(item.display());
+                for (BleScanner.Item item : scanItems) scanLabels.add(item.display());
                 if (scanAdapter != null) scanAdapter.notifyDataSetChanged();
                 if (scanDialog != null) {
                     scanDialog.setTitle(items.isEmpty() ? R.string.ble_scan_title_progress : R.string.ble_scan_title);
@@ -690,9 +751,21 @@ public class ConnectionFragment extends Fragment {
     }
 
     /** Tras elegir un dispositivo BLE, pide indicativo y SSID y los guarda para ese equipo. */
-    private void promptTrackerConfig(BleScanner.Item item) {
+    void promptTrackerConfig(BleScanner.Item item) {
         if (binding == null || !isAdded()) return;
         Context ctx = requireContext();
+        // Si ya tiene indicativo guardado, no se vuelve a pedir: se conecta directamente.
+        String saved = AppPrefs.getOwnCallsign(ctx, item.address);
+        if (saved != null && !saved.trim().isEmpty()) {
+            String name = item.name == null ? "" : item.name.trim();
+            AppPrefs.setBleDevice(ctx, item.address, name);
+            AppPrefs.setSourceType(ctx, AppPrefs.SOURCE_BLE);
+            syncSourceFromPrefs();
+            updateBleSelected();
+            autoLeaveArmed = true;
+            requestConnect();
+            return;
+        }
         View view = getLayoutInflater().inflate(R.layout.dialog_tracker_config, null);
         EditText callsignInput = view.findViewById(R.id.et_callsign);
         EditText ssidInput = view.findViewById(R.id.et_ssid);
@@ -743,6 +816,7 @@ public class ConnectionFragment extends Fragment {
             updateBleSelected();
             Toast.makeText(requireContext(), R.string.tracker_saved, Toast.LENGTH_SHORT).show();
             dialog.dismiss();
+            autoLeaveArmed = true;
             requestConnect();
         }));
         dialog.show();
@@ -812,9 +886,21 @@ public class ConnectionFragment extends Fragment {
     }
 
     @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        // Si el usuario cambia de pantalla por su cuenta, no se le arrastra al mapa.
+        if (hidden) {
+            stopAutoLeave();
+            autoLeaveArmed = false;
+        }
+    }
+
+    @Override
     public void onPause() {
         super.onPause();
         gpsHandler.removeCallbacks(gpsTicker);
+        stopAutoLeave();
+        autoLeaveArmed = false;
         controller.removeListener(controllerListener);
         repository.removeListener(repositoryListener);
         if (bleScanner.isScanning()) bleScanner.stop();

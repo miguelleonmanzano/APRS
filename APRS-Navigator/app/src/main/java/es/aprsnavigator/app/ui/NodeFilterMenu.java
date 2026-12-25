@@ -11,9 +11,9 @@ import es.aprsnavigator.app.R;
 import es.aprsnavigator.app.data.AppPrefs;
 import es.aprsnavigator.app.data.NodeRepository;
 
-/** Menú emergente para elegir la antigüedad máxima de los nodos visibles (6 h por defecto). */
+/** Menú emergente para elegir la antigüedad máxima de los nodos visibles (24 h por defecto). */
 public final class NodeFilterMenu {
-    public static final int[] HOURS = {1, 3, 6, 12, 24, 48, 168};
+    public static final int[] HOURS = {1, 3, 6, 12, 24, 48, 168, 720};
 
     private NodeFilterMenu() {
     }
@@ -34,6 +34,8 @@ public final class NodeFilterMenu {
                 return context.getString(R.string.node_age_48h);
             case 168:
                 return context.getString(R.string.node_age_7d);
+            case 720:
+                return context.getString(R.string.node_age_30d);
             default:
                 return hours + " h";
         }

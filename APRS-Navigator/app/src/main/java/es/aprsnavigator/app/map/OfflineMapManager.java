@@ -296,7 +296,7 @@ public class OfflineMapManager {
 
     /**
      * Comprueba si todas las teselas de un encuadre a un zoom están guardadas.
-     * Se usa para que la vista «Ir a» no elija un zoom sin cartografía offline.
+     * Se usa para que la vista «Rastreo» no elija un zoom sin cartografía offline.
      */
     public synchronized boolean hasFullCoverage(double minLat, double minLon, double maxLat, double maxLon, int z) {
         if (db == null || z < IgnTileSource.MIN_ZOOM || z > IgnTileSource.MAX_ZOOM) return false;

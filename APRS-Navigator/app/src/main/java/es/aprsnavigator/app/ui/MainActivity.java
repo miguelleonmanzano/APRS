@@ -95,7 +95,12 @@ public class MainActivity extends AppCompatActivity {
 
     private void connectRememberedTracker() {
         autoConnectDone = true;
-        controller.autoConnectTracker();
+        StartupPicker.show(this);
+    }
+
+    /** Pide indicativo y SSID de un tracker elegido en el selector de inicio. */
+    void promptTrackerSetup(es.aprsnavigator.app.service.BleScanner.Item item) {
+        if (!isFinishing() && !isDestroyed()) connectionFragment.promptTrackerConfig(item);
     }
 
     private void showAutoConnectFailure() {
@@ -170,6 +175,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void openChatFrom(Intent intent) {
+        ChipActions.handleIntent(this, intent);
         String peer = intent == null ? null : intent.getStringExtra(EXTRA_CHAT);
         if (peer == null) return;
         intent.removeExtra(EXTRA_CHAT);

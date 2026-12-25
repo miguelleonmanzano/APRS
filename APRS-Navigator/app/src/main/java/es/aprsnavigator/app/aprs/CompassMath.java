@@ -1,6 +1,6 @@
 package es.aprsnavigator.app.aprs;
 
-/** Cálculos de la brújula de «Ir a», sin dependencias de Android. */
+/** Cálculos de la brújula de «Rastreo», sin dependencias de Android. */
 public final class CompassMath {
     private CompassMath() {
     }

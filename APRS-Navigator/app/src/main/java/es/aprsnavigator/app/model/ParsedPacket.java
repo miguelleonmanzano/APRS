@@ -44,6 +44,9 @@ public class ParsedPacket {
     public boolean transmittedByTracker;
     /** Tipo de transmisión del tracker según Chirptenna: beacon, msg, ack, digi, telem, raw, sos. */
     public String trackerTxKind = "";
+    /** Calidad de la recepción según el tracker (evt=rx): RSSI en dBm y SNR en dB; NaN si no se conoce. */
+    public double rssiDbm = Double.NaN;
+    public double snrDb = Double.NaN;
 
     public boolean isPosition() {
         return hasPosition;

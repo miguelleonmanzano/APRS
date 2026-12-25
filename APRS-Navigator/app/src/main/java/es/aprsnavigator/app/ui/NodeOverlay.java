@@ -165,6 +165,7 @@ public class NodeOverlay extends Overlay {
 
         if (nodes == null) return;
         List<RectF> placedLabels = new ArrayList<>();
+        drawnLabels.clear();
 
         // La etiqueta propia reserva su hueco antes que ninguna otra.
         for (AprsNode node : nodes) {
@@ -305,6 +306,7 @@ public class NodeOverlay extends Overlay {
     }
 
     private RectF computeLabelRect(MapView mapView, float x, float y, AprsNode node) {
+        if (isOwn(node)) return new RectF();
         String title = node.callsign + (node.isDemo() ? " · demo" : "");
         String time = UiUtils.formatLastPacketTime(context, node.lastSeen, System.currentTimeMillis());
         Paint.FontMetrics fm1 = labelTextPaint.getFontMetrics();
@@ -325,8 +327,39 @@ public class NodeOverlay extends Overlay {
         return rect;
     }
 
+    private final Paint leaderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    /** Dónde se ha dibujado la etiqueta de cada estación en el último fotograma (para tocarla). */
+    private final java.util.Map<String, RectF> drawnLabels = new java.util.HashMap<>();
+
+    /** Primer hueco libre para la etiqueta: la posición habitual y luego desplazada o en el lado contrario. */
+    private RectF findFreeLabelRect(MapView mapView, RectF base, float x, List<RectF> placed) {
+        float step = base.height() + dp(2f);
+        float[] dys = {0f, step, -step, 2f * step, -2f * step, 3f * step, -3f * step};
+        for (float dy : dys) {
+            for (int side = 0; side < 2; side++) {
+                RectF candidate = new RectF(base);
+                if (side == 1) candidate.offsetTo(x - dp(12f) - base.width(), base.top);
+                candidate.offset(0f, dy);
+                if (candidate.left < dp(2f) || candidate.right > mapView.getWidth() - dp(2f)
+                        || candidate.top < dp(2f) || candidate.bottom > mapView.getHeight() - dp(2f)) {
+                    continue;
+                }
+                boolean free = true;
+                for (RectF other : placed) {
+                    if (RectF.intersects(candidate, other)) {
+                        free = false;
+                        break;
+                    }
+                }
+                if (free) return candidate;
+            }
+        }
+        return null;
+    }
+
     private void drawLabel(Canvas canvas, MapView mapView, float x, float y, AprsNode node,
                            boolean selected, List<RectF> placedLabels) {
+        if (isOwn(node)) return;
         String title = node.callsign + (node.isDemo() ? " · demo" : "");
         String time = UiUtils.formatLastPacketTime(context, node.lastSeen, System.currentTimeMillis());
         Paint.FontMetrics fm1 = labelTextPaint.getFontMetrics();
@@ -336,12 +369,21 @@ public class NodeOverlay extends Overlay {
         float lineGap = dp(0.5f);
         RectF rect = computeLabelRect(mapView, x, y, node);
         if (!selected) {
-            if (rect.left < dp(2f) || rect.top < dp(2f) || rect.bottom > mapView.getHeight() - dp(2f)) return;
-            for (RectF other : placedLabels) {
-                if (RectF.intersects(rect, other)) return;
+            // Si el sitio habitual está ocupado por otra etiqueta, se busca otro cerca (debajo, encima
+            // o al otro lado) y se une con una línea al marcador, para que se vean todas las estaciones.
+            rect = findFreeLabelRect(mapView, rect, x, placedLabels);
+            if (rect == null) return;
+            float anchorY = Math.max(rect.top, Math.min(y, rect.bottom));
+            float anchorX = Math.max(rect.left, Math.min(x, rect.right));
+            if (Math.abs(anchorY - y) > dp(1f) || Math.abs(anchorX - x) > dp(14f)) {
+                leaderPaint.setStyle(Paint.Style.STROKE);
+                leaderPaint.setStrokeWidth(dp(1.2f));
+                leaderPaint.setColor(colorOnSurfaceVariant);
+                canvas.drawLine(x, y, anchorX, anchorY, leaderPaint);
             }
         }
         placedLabels.add(rect);
+        drawnLabels.put(node.callsign, rect);
         canvas.drawRoundRect(rect, dp(5f), dp(5f), selected ? selectedLabelBgPaint : labelBgPaint);
         canvas.drawRoundRect(rect, dp(5f), dp(5f), selected ? selectedLabelStrokePaint : labelStrokePaint);
         labelTextPaint.setColor(selected ? colorPrimary : colorOnSurface);
@@ -380,7 +422,8 @@ public class NodeOverlay extends Overlay {
             for (AprsNode node : nodes) {
                 if (!node.isPositioned()) continue;
                 Point pt = projection.toPixels(new GeoPoint(node.lat, node.lon), null);
-                RectF rect = computeLabelRect(mapView, pt.x, pt.y, node);
+                RectF drawn = drawnLabels.get(node.callsign);
+                RectF rect = drawn != null ? new RectF(drawn) : computeLabelRect(mapView, pt.x, pt.y, node);
                 rect.inset(-dp(5f), -dp(5f));
                 if (rect.contains(tapX, tapY)) {
                     float cx = rect.centerX();

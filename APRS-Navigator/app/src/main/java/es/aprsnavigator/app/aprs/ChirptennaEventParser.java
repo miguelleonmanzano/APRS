@@ -76,7 +76,9 @@ public final class ChirptennaEventParser {
         boolean present = gps.optBoolean("present", true);
         boolean fix = present && gps.optBoolean("fix", false);
         int sats = gps.has("sats") && !gps.isNull("sats") ? gps.optInt("sats", 0) : -1;
-        return new TrackerGpsStatus(present, fix, sats);
+        double lat = gps.has("lat") && !gps.isNull("lat") ? gps.optDouble("lat", Double.NaN) : Double.NaN;
+        double lon = gps.has("lon") && !gps.isNull("lon") ? gps.optDouble("lon", Double.NaN) : Double.NaN;
+        return new TrackerGpsStatus(present, fix, sats, lat, lon);
     }
 
     /**
@@ -97,7 +99,12 @@ public final class ChirptennaEventParser {
     private static ParsedPacket parsePositionPayload(JSONObject obj, long now) {
         String pkt = obj.optString("pkt", "");
         if (pkt.isEmpty()) return null;
-        return AprsParser.parseLine(pkt, now);
+        ParsedPacket packet = AprsParser.parseLine(pkt, now);
+        if (packet != null) {
+            if (obj.has("rssi") && !obj.isNull("rssi")) packet.rssiDbm = obj.optDouble("rssi", Double.NaN);
+            if (obj.has("snr") && !obj.isNull("snr")) packet.snrDb = obj.optDouble("snr", Double.NaN);
+        }
+        return packet;
     }
 
     private static JSONObject parseObject(String jsonLine) {

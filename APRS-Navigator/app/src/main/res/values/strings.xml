@@ -31,7 +31,7 @@
     <string name="btn_following">Siguiendo</string>
     <string name="btn_track">Ruta</string>
     <string name="btn_track_hide">Ocultar ruta</string>
-    <string name="btn_go_to">Ir a</string>
+    <string name="btn_go_to">Rastreo</string>
     <string name="more_options">Más opciones</string>
     <string name="sound_toggle_on">Desactivar sonido de avisos</string>
     <string name="sound_toggle_off">Activar sonido de avisos</string>
@@ -65,14 +65,17 @@
     <string name="gps_mobile_disabled">GPS móvil: ubicación desactivada. Toca para activarla.</string>
     <string name="gps_mobile_permission_settings">Activa «Ubicación precisa» para APRS Navigator en los ajustes de la app</string>
 
-    <!-- Ir a / navegación -->
-    <string name="nav_title">Ir a</string>
+    <!-- Rastreo / navegación -->
+    <string name="nav_title">Rastreo</string>
     <string name="nav_goal">Hacia %1$s</string>
     <string name="nav_direction_line">Rumbo %1$d° %2$s · en línea recta</string>
     <string name="nav_searching_location">Buscando señal GPS…</string>
     <string name="nav_no_location_permission">Activa la ubicación para calcular dirección y distancia</string>
     <string name="nav_permission_button">Permiso</string>
     <string name="nav_my_location">Yo: %1$s · ±%2$d m</string>
+    <string name="nav_gps_searching_card">Buscando señal GPS</string>
+    <string name="nav_gps_using_tracker">Usando la última posición del tracker</string>
+    <string name="nav_my_location_tracker">Yo (tracker): %1$s</string>
     <string name="nav_my_location_no_accuracy">Yo: %1$s</string>
     <string name="nav_last_packet">Última trama: %1$s (%2$s)</string>
     <string name="nav_destination">Destino</string>
@@ -115,7 +118,7 @@
     <string name="navigator_following">Siguiendo a %1$s</string>
     <string name="navigator_free_map">Mapa libre · pulsa la mira para volver a seguir</string>
     <string name="navigator_waiting_position">Esperando la primera posición de %1$s…</string>
-    <string name="navigator_waiting_packets">%1$s aún no ha enviado ninguna trama con coordenadas</string>
+    <string name="navigator_waiting_packets">%1$s aún no ha enviado ninguna trama con coordenadas.\nSi su GPS tiene posición y envía NMEA (o es Chirptenna), la app la recupera sola.</string>
     <string name="navigator_no_nodes">Todavía no hay ningún tracker con posición en este teléfono</string>
     <string name="navigator_heading">Rumbo %1$d° %2$s</string>
     <string name="navigator_heading_none">Sin rumbo</string>
@@ -146,6 +149,7 @@
     <string name="node_age_24h">24 horas</string>
     <string name="node_age_48h">48 horas</string>
     <string name="node_age_7d">7 días</string>
+    <string name="node_age_30d">30 días</string>
     <string name="node_filter_changed">Mostrando nodos de las últimas %1$s</string>
     <string name="nodes_empty_window_title">Sin nodos recientes</string>
     <string name="nodes_empty_window_hint">Solo se muestran nodos de las últimas %1$s. Puedes cambiar el intervalo en el menú ⋮.</string>
@@ -229,8 +233,9 @@
     <string name="tracker_gps_beacon_unknown">Baliza: sin datos</string>
     <string name="tracker_gps_hint_disconnected">Conecta el tracker para ver su estado GPS.</string>
     <string name="tracker_gps_hint_no_data">El tracker no está enviando su estado GPS. En LoRa APRS Tracker 4.0.2 o posterior, activa «Send GPS NMEA sentences» en el apartado Bluetooth de su configuración web.</string>
+    <string name="connection_title_countdown">Configuración · %1$d</string>
     <string name="connection_title">Configuración</string>
-    <string name="connection_subtitle">Solo escucha al tracker o digipeater. Transmite la consulta ?APRSP mientras usas «Ir a» y los mensajes que envíes tú.</string>
+    <string name="connection_subtitle">Solo escucha al tracker o digipeater. Transmite la consulta ?APRSP mientras usas «Rastreo» y los mensajes que envíes tú.</string>
     <string name="connection_state_disconnected">Desconectado</string>
     <string name="connection_state_connecting">Conectando…</string>
     <string name="connection_state_connected">Conectado</string>
@@ -353,10 +358,11 @@
     <string name="compass_indicator_ok">Brújula del teléfono funcionando</string>
     <string name="compass_indicator_bad">Brújula sin datos o imprecisa: mueve el móvil en forma de 8</string>
     <string name="menu_navigate">Navegar</string>
-    <string name="menu_go">Ir a</string>
-    <string name="picker_go_title">Ir a…</string>
+    <string name="menu_go">Rastreo</string>
+    <string name="picker_go_title">Rastreo…</string>
     <string name="picker_hint">Buscar indicativo</string>
     <string name="picker_empty">No hay estaciones que coincidan.</string>
+    <string name="picker_last_heard">Última escucha: %1$s</string>
     <string name="picker_typed">Escribir a %1$s</string>
     <string name="compass_indicator_label">Brújula</string>
     <string name="menu_more">Más opciones</string>

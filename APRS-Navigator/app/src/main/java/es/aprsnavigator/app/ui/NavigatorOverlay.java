@@ -149,9 +149,8 @@ public class NavigatorOverlay extends Overlay {
         }
         if (node != null && node.isPositioned()) {
             Point p = projection.toPixels(new GeoPoint(node.lat, node.lon), null);
-            if (own) ownGlow.draw(canvas, p.x, p.y);
             drawArrow(canvas, p.x, p.y);
-            drawLabel(canvas, mapView, p.x, p.y);
+            // El indicativo va junto al rumbo en la cabecera, no sobre el mapa.
         }
     }
 
@@ -220,8 +219,7 @@ public class NavigatorOverlay extends Overlay {
 
     /** Flecha de avance: norte con rumbo desconocido, girada según la trayectoria. */
     private void drawArrow(Canvas canvas, float x, float y) {
-        canvas.drawCircle(x, y, dp(27f), haloPaint);
-        float s = dp(16f);
+        float s = dp(11f);
         Path arrow = new Path();
         arrow.moveTo(x, y - s * 1.45f);
         arrow.lineTo(x + s * 1.0f, y + s * 1.02f);

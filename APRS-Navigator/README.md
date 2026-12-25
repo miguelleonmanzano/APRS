@@ -4,13 +4,13 @@ Aplicación Android **nativa y offline** para usar el teléfono como navegador c
 
 **[⬇ Descargar el APK (Releases)](https://github.com/miguelleonmanzano/APRS/releases)** · Versión 1.10.1 · Android 8.0 o superior
 
-| Mapa | Navegar | Ir a |
+| Mapa | Navegar | Rastreo |
 |---|---|---|
-| ![Mapa centrado en nuestra estación](docs/screenshots/01-mapa.png) | ![Navegar con ruta y flecha de avance](docs/screenshots/02-navegar.png) | ![Ir a un punto con la ruta recorrida](docs/screenshots/03-ir-a.png) |
+| ![Mapa centrado en nuestra estación](docs/screenshots/01-mapa.png) | ![Navegar con ruta y flecha de avance](docs/screenshots/02-navegar.png) | ![Rastreo hasta un punto con la ruta recorrida](docs/screenshots/03-ir-a.png) |
 
 | Chincheta | Ficha de estación | Menú ☰ |
 |---|---|---|
-| ![Chincheta con el botón Ir a](docs/screenshots/04-chincheta.png) | ![Ficha con Seguir, Ruta e Ir a](docs/screenshots/05-ficha.png) | ![Tráfico, Mapas y Configuración](docs/screenshots/06-menu.png) |
+| ![Chincheta con el botón Rastreo](docs/screenshots/04-chincheta.png) | ![Ficha con Seguir, Ruta e Rastreo](docs/screenshots/05-ficha.png) | ![Tráfico, Mapas y Configuración](docs/screenshots/06-menu.png) |
 
 | Tráfico | Mensajes | Configuración |
 |---|---|---|
@@ -29,13 +29,13 @@ Aplicación Android **nativa y offline** para usar el teléfono como navegador c
 ### Mapa
 
 - **Nuestra estación** (la conectada) se dibuja **por encima de todas**, con **resplandor cian**, aunque quede fuera del filtro de antigüedad.
-- **Menú inferior del mapa**: **Navegar** (nuestro trazado a 1 km), **Ir a** (se elige la estación buscando por indicativo o comentario) y **Mensajes** (con el número de no leídos), y un botón ☰ con **Tráfico**, **Mapas** y **Configuración**. No hay barra de pestañas. Al abrir la app el mapa solo muestra dónde estamos, sin trazado.
+- **Menú inferior del mapa**: **Navegar** (nuestro trazado a 1 km), **Rastreo** (desplegable con las últimas 20 estaciones escuchadas, con la hora de última escucha; se puede buscar por indicativo o comentario) y **Mensajes** (con el número de no leídos), y un botón ☰ con **Tráfico**, **Mapas** y **Configuración**. No hay barra de pestañas. Al abrir la app el mapa solo muestra dónde estamos, sin trazado.
 - Marcadores por tipo: tracker (azul, con flecha de rumbo), estación fija, digipeater, iGate y meteo. Cada etiqueta lleva el indicativo y la hora de su última trama.
-- **Ficha** al tocar una estación: datos, última trama, **Seguir**, **Ruta** (historial de posiciones) e **Ir a**.
+- **Ficha** al tocar una estación: datos, última trama, **Seguir**, **Ruta** (historial de posiciones) e **Rastreo**.
 - Botones de zoom, mira (vuelve a nuestra estación) y altavoz (avisos sonoros).
-- **Fila de indicadores**, igual en todas las pantallas con mapa (Mapa, Ir a y Navegador), en este orden: **Bluetooth** con el indicativo de nuestro tracker (verde enlazado, rojo hasta que se conecta; en el Mapa, al tocarlo se abre la **configuración de dispositivos**), **GPS APRS** (el del tracker) y **GPS móvil** (verde si dan posición, rojo si no, con el número de satélites) y la **brújula del teléfono** (verde si funciona, rojo si no hay datos o es imprecisa).
-- **Chincheta**: una pulsación larga en el mapa la coloca; su botón **Ir a** abre la navegación hasta ese punto (sin transmitir nada). Tocar en otro sitio la quita.
-- **Ir a** dibuja además la ruta recorrida (la del tracker; si no la hay, la del teléfono mientras la pantalla está abierta).
+- **Fila de indicadores**, igual en todas las pantallas con mapa (Mapa, Rastreo y Navegador), en este orden: **Bluetooth** con el indicativo de nuestro tracker (verde enlazado, rojo hasta que se conecta; en el Mapa, al tocarlo se abre la **configuración de dispositivos**), **GPS APRS** (el del tracker) y **GPS móvil** (verde si dan posición, rojo si no, con el número de satélites) y la **brújula del teléfono** (verde si funciona, rojo si no hay datos o es imprecisa).
+- **Chincheta**: una pulsación larga en el mapa la coloca; su botón **Rastreo** abre la navegación hasta ese punto (sin transmitir nada). Tocar en otro sitio la quita.
+- **Rastreo** dibuja además la ruta recorrida (la del tracker; si no la hay, la del teléfono mientras la pantalla está abierta).
 - **Conexión**: al abrir la app o pulsar **Conectar** busca el último tracker usado. Si no está, abre el emparejamiento con los dispositivos Bluetooth LE visibles. Al **Desconectar** también se muestran.
 - **Satélites del GPS APRS**: los da Chirptenna por NUS; los trackers LoRa APRS (CA2RXU) necesitan **Send GPS NMEA sentences** activado en el apartado Bluetooth de su configuración web.
 
@@ -45,7 +45,7 @@ Aplicación Android **nativa y offline** para usar el teléfono como navegador c
 |---|---|
 | Por defecto (Mapa) | Centrado en nuestra estación, **1 km** en el lado corto |
 | Siguiendo (**Seguir** y **Navegador**) | **1 km** |
-| **Ir a** | El mayor zoom en el que caben nuestra estación y el destino (y el teléfono) |
+| **Rastreo** | El mayor zoom en el que caben nuestra estación y el destino (y el teléfono) |
 
 Con cada posición nueva se vuelve a aplicar la regla. Arrastrar el mapa la suspende hasta pulsar la mira.
 
@@ -53,7 +53,7 @@ Con cada posición nueva se vuelve a aplicar la regla. Arrastrar el mapa la susp
 
 Pantalla que sigue a nuestra estación: flecha orientada según la última trayectoria y ruta recorrida en la última hora con su sentido de marcha. No muestra más información para dejar libre el mapa y no transmite nada.
 
-### Ir a
+### Rastreo
 
 Distancia en línea recta, rumbo y punto cardinal hasta la última posición conocida del destino (o hasta una **chincheta** puesta con una pulsación larga en el mapa), usando el GPS del teléfono, y la ruta recorrida hasta el momento. La ficha del destino queda plegada en una línea; tócala para ver coordenadas, comentario, tu posición y el estado de la consulta. No calcula rutas por calles.
 
@@ -77,7 +77,7 @@ La flecha usa la brújula del teléfono (plano o levantado) y señala hacia dón
 
 ### Tráfico
 
-Lista con búsqueda y filtros (Todos, Trackers, Digipeaters, Fijos). Por defecto se muestran las estaciones oídas en las **últimas 6 horas**; se puede cambiar de 1 hora a 7 días.
+Lista con búsqueda y filtros (Todos, Trackers, Digipeaters, Fijos). Por defecto se muestran las estaciones oídas en las **últimas 24 horas**; se puede cambiar de 1 hora a 30 días.
 
 ### Mensajes
 
@@ -100,7 +100,7 @@ Botón **Mensajes** del menú (y botón «Mensaje» en la ficha de cada estació
 
 ### Qué transmite
 
-La app solo transmite en dos casos: los mensajes que envíes tú y, mientras la pantalla **Ir a** está abierta, por radio la consulta de posición **`?APRSP`** al destino (al entrar y cada 5 minutos), a través del canal NUS del tracker y con ruta `WIDE1-1`. No usa APRS-IS, cuentas ni servidores.
+La app solo transmite en dos casos: los mensajes que envíes tú y, mientras la pantalla **Rastreo** está abierta, por radio la consulta de posición **`?APRSP`** al destino (al entrar y cada 5 minutos), a través del canal NUS del tracker y con ruta `WIDE1-1`. No usa APRS-IS, cuentas ni servidores.
 
 ### Mapas offline
 
@@ -146,7 +146,7 @@ app/src/main/java/es/aprsnavigator/app/
 ├── map/       # Teselas, descargas y proveedor offline (osmdroid)
 ├── model/     # Nodo, posición, paquete, estado GPS
 ├── service/   # Conexión, transportes (BLE, SPP, TCP, demo), sonidos y servicio
-└── ui/        # Mapa, Navegador, Ir a, Tráfico, Mensajes, Mapas y Configuración
+└── ui/        # Mapa, Navegador, Rastreo, Tráfico, Mensajes, Mapas y Configuración
 ```
 
 ---

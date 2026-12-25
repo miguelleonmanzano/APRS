@@ -2,7 +2,11 @@ package es.aprsnavigator.app.service;
 
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
+import android.Manifest;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.location.Location;
+import android.location.LocationManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
@@ -520,6 +524,15 @@ public class ConnectionController {
     }
 
     /** Estado GPS del tracker recibido por NUS o por las sentencias NMEA reenviadas. */
+    private static final long TRACKER_POSITION_MIN_INTERVAL_MS = 15_000L;
+    private long lastTrackerPositionAt;
+
+    /** Pide al tracker su estado actual (con su posición GPS si la tiene); al pulsar Navegar. */
+    public void requestTrackerStatus() {
+        Transport t = transport;
+        if (t != null && snapshot.state == ConnectionSnapshot.State.CONNECTED) t.requestStatus();
+    }
+
     private void handleTrackerGps(Transport source, int gen, TrackerGpsStatus gps) {
         if (source != transport || gen != generation || gps == null) return;
         ConnectionSnapshot prev = snapshot;
@@ -531,6 +544,16 @@ public class ConnectionController {
         s.trackerGpsStatusAt = System.currentTimeMillis();
         s.trackerGpsFix = gps.fix;
         s.trackerGpsSats = gps.sats;
+        // La posición que el GPS del tracker tiene en memoria sirve aunque la estación no la haya
+        // transmitido: se guarda como la de nuestro nodo (como mucho cada 15 s).
+        long nowMs = System.currentTimeMillis();
+        if (gps.hasPosition() && !ownCallsign.isEmpty() && repository != null
+                && !AppPrefs.SOURCE_DEMO.equals(prev.sourceType)
+                && nowMs - lastTrackerPositionAt >= TRACKER_POSITION_MIN_INTERVAL_MS) {
+            lastTrackerPositionAt = nowMs;
+            s.trackerOwnPositionAt = nowMs;
+            repository.recordTrackerPosition(ownCallsign, gps.lat, gps.lon, nowMs, "live");
+        }
         snapshot = s;
         // Las sentencias NMEA renuevan el estado cada segundo; solo se avisa a la interfaz
         // cuando cambia la fijación o el número de satélites.
@@ -621,6 +644,7 @@ public class ConnectionController {
                 s.lastError = "";
                 if (!wasConnected || s.connectedSince == 0) s.connectedSince = System.currentTimeMillis();
                 snapshot = s;
+                if (!wasConnected) armStartupBeacon();
                 autoAttempt = false;
                 if (AppPrefs.SOURCE_BLE.equals(s.sourceType)) {
                     AppPrefs.addKnownBleTracker(context, AppPrefs.getBleMac(context),
@@ -748,7 +772,7 @@ public class ConnectionController {
 
     /**
      * Envía un mensaje APRS de texto al indicativo indicado a través del transporte activo.
-     * Solo lo usan las consultas de posición (?APRSP) mientras la pantalla «Ir a» está abierta;
+     * Solo lo usan las consultas de posición (?APRSP) mientras la pantalla «Rastreo» está abierta;
      * los mensajes del usuario van por {@link #sendChatMessage}.
      * Debe llamarse desde el hilo principal.
      */
@@ -765,9 +789,17 @@ public class ConnectionController {
             String key = to.trim().toUpperCase(Locale.ROOT);
             synchronized (pendingPositionQueries) {
                 // La consulta queda pendiente hasta que se repita (cada 5 min), se salga de
-                // «Ir a» o se pierda la conexión. El firmware reintenta durante minutos y la
+                // «Rastreo» o se pierda la conexión. El firmware reintenta durante minutos y la
                 // respuesta puede tardar en volver por los digipeaters.
                 pendingPositionQueries.put(key, System.currentTimeMillis());
+            }
+            if (!txEventsSeen) {
+                // Sin avisos «tx» del tracker no hay tono de transmisión: el ping sale al enviar.
+                ConnectionSnapshot s = new ConnectionSnapshot(snapshot);
+                s.queryPingAt = System.currentTimeMillis();
+                snapshot = s;
+                if (beepPlayer != null && AppPrefs.isSoundEnabled(context)) beepPlayer.playTxLong();
+                notifyConnection();
             }
         }
         return ok;
@@ -833,7 +865,7 @@ public class ConnectionController {
         }
     }
 
-    /** Cancela las consultas pendientes (al salir de «Ir a» o al perder la conexión). */
+    /** Cancela las consultas pendientes (al salir de «Rastreo» o al perder la conexión). */
     public void cancelPendingPositionQueries() {
         synchronized (pendingPositionQueries) {
             pendingPositionQueries.clear();
@@ -920,6 +952,16 @@ public class ConnectionController {
 
         ConnectionSnapshot s = new ConnectionSnapshot(snapshot);
         s.packetCount += 1;
+        // Ping: el tono largo agudo y la etiqueta PING salen en el mismo instante.
+        if (stored && AprsSoundRules.forPacket(packet, false) == AprsSoundRules.Sound.TX_QUERY_LONG) {
+            s.queryPingAt = now;
+        }
+        if (queryReply && packet.source != null) {
+            s.queryReplyFrom = packet.source.trim().toUpperCase(Locale.ROOT);
+            s.queryReplyAt = now;
+            s.queryReplyRssi = packet.rssiDbm;
+            s.queryReplySnr = packet.snrDb;
+        }
         // Baliza (o posición) de nuestro propio indicativo: señal de vida del GPS del tracker
         // en equipos que no publican estado por NUS (BLE-KISS, SPP...).
         String own = ownCallsign == null ? "" : ownCallsign.trim();
@@ -972,6 +1014,14 @@ public class ConnectionController {
         boolean queryReply;
         synchronized (pendingPositionQueries) {
             queryReply = pendingPositionQueries.containsKey(ack.callsign);
+        }
+        if (queryReply) {
+            ConnectionSnapshot s = new ConnectionSnapshot(snapshot);
+            s.queryReplyFrom = ack.callsign.trim().toUpperCase(Locale.ROOT);
+            s.queryReplyAt = now;
+            s.queryReplyRssi = Double.NaN;
+            s.queryReplySnr = Double.NaN;
+            snapshot = s;
         }
         if (beepPlayer != null && AppPrefs.isSoundEnabled(context)) {
             if (queryReply) beepPlayer.playRxLong();
@@ -1056,6 +1106,96 @@ public class ConnectionController {
     // ------------------------------------------------------------------
     // Notificaciones a la interfaz / registro
     // ------------------------------------------------------------------
+
+    // ------------------------------------------------------------------
+    // Baliza de posición al iniciar o cambiar de dispositivo
+    // ------------------------------------------------------------------
+
+    private static final long STARTUP_BEACON_FIRST_MS = 4000L;
+    private static final long STARTUP_BEACON_RETRY_MS = 5000L;
+    private static final long STARTUP_BEACON_GIVE_UP_MS = 3 * 60 * 1000L;
+    /** Una posición propia más vieja que esto no se emite como «actual». */
+    private static final long STARTUP_POSITION_MAX_AGE_MS = 5 * 60 * 1000L;
+    private boolean startupBeaconPending;
+    private long startupBeaconDeadline;
+
+    /** Cada conexión nueva (al abrir la app o cambiar de tracker) transmite una baliza en cuanto hay posición. */
+    private void armStartupBeacon() {
+        if (AppPrefs.SOURCE_DEMO.equals(snapshot.sourceType)) return;
+        startupBeaconPending = true;
+        startupBeaconDeadline = System.currentTimeMillis() + STARTUP_BEACON_GIVE_UP_MS;
+        final int gen = generation;
+        main.postDelayed(() -> startupBeaconTick(gen), STARTUP_BEACON_FIRST_MS);
+    }
+
+    private void startupBeaconTick(int gen) {
+        if (!startupBeaconPending || gen != generation
+                || snapshot.state != ConnectionSnapshot.State.CONNECTED) {
+            return;
+        }
+        if (trySendStartupBeacon()) {
+            startupBeaconPending = false;
+            return;
+        }
+        if (System.currentTimeMillis() >= startupBeaconDeadline) {
+            startupBeaconPending = false;
+            log("Sin posición: no se envió la baliza de inicio");
+            return;
+        }
+        main.postDelayed(() -> startupBeaconTick(gen), STARTUP_BEACON_RETRY_MS);
+    }
+
+    private boolean trySendStartupBeacon() {
+        Transport t = transport;
+        String own = ownCallsign == null ? "" : ownCallsign.trim().toUpperCase(Locale.ROOT);
+        if (t == null || own.isEmpty() || !t.canSendRaw()) return false;
+        double lat;
+        double lon;
+        String table = "";
+        String code = "";
+        long now = System.currentTimeMillis();
+        AprsNode node = repository == null ? null : repository.getNode(own);
+        if (node != null && node.isPositioned() && node.lastPositionTime > 0
+                && now - node.lastPositionTime <= STARTUP_POSITION_MAX_AGE_MS) {
+            lat = node.lat;
+            lon = node.lon;
+            table = node.symbolTable;
+            code = node.symbolCode;
+        } else {
+            Location phone = freshPhoneLocation(now);
+            if (phone == null) return false;
+            lat = phone.getLatitude();
+            lon = phone.getLongitude();
+        }
+        String frame = es.aprsnavigator.app.aprs.BeaconFrame.build(own, lat, lon, table, code, "APRS Navigator");
+        boolean ok = t.sendRawFrame(frame);
+        log((ok ? "TX baliza de inicio: " : "No se pudo enviar la baliza de inicio: ") + frame);
+        if (ok && beepPlayer != null && AppPrefs.isSoundEnabled(context)) beepPlayer.playTxShort();
+        return ok;
+    }
+
+    /** Última posición del GPS del teléfono si es reciente y hay permiso; si no, null. */
+    private Location freshPhoneLocation(long now) {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context,
+                Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            return null;
+        }
+        try {
+            LocationManager lm = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
+            if (lm == null) return null;
+            Location best = null;
+            for (String provider : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
+                Location l = lm.getLastKnownLocation(provider);
+                if (l != null && now - l.getTime() <= 2 * 60 * 1000L
+                        && (best == null || l.getTime() > best.getTime())) {
+                    best = l;
+                }
+            }
+            return best;
+        } catch (SecurityException | IllegalArgumentException e) {
+            return null;
+        }
+    }
 
     private void notifyConnection() {
         ConnectionSnapshot copy = new ConnectionSnapshot(snapshot);

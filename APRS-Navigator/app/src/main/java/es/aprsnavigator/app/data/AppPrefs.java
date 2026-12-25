@@ -37,7 +37,7 @@ public final class AppPrefs {
     private static final String OWN_CALL_PREFIX = "own_call_";
     private static final String OWN_CALL_FROM_PREFIX = "own_call_from_";
     private static final String KEY_OWN_CALL_MIGRATED = "own_call_migrated";
-    public static final int DEFAULT_NODE_MAX_AGE_HOURS = 6;
+    public static final int DEFAULT_NODE_MAX_AGE_HOURS = 24;
 
     /** Origen del indicativo propio: de dónde lo ha sacado la app. */
     public static final String CALL_FROM_STATUS = "status";

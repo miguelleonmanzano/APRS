@@ -274,8 +274,7 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
             boolean enabled = !AppPrefs.isSoundEnabled(requireContext());
             AppPrefs.setSoundEnabled(requireContext(), enabled);
             updateSoundToggle();
-            Toast.makeText(requireContext(), enabled ? R.string.sound_enabled_toast : R.string.sound_disabled_toast,
-                    Toast.LENGTH_SHORT).show();
+            AppMenu.soundInfo(v);
         });
         updateSoundToggle();
     }
@@ -326,6 +325,7 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
             ((MainActivity) requireActivity()).openTab(item.getItemId());
             return true;
         });
+        AppMenu.extend(menu, anchor);
         menu.show();
     }
 
@@ -336,12 +336,12 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
                 : getString(R.string.menu_messages_unread, unread));
     }
 
-    /** «Ir a» desde el menú: primero se elige la estación de destino. */
+    /** «Rastreo» desde el menú: primero se elige la estación de destino. */
     private void chooseDestination() {
         String own = controller.getOwnCallsign().trim();
         List<AprsNode> stations = new ArrayList<>(repository.getAllNodes());
         stations.removeIf(n -> !n.isPositioned() || n.callsign.equalsIgnoreCase(own));
-        StationPicker.show(requireContext(), R.string.picker_go_title, stations, false, callsign -> {
+        StationPicker.show(requireContext(), R.string.picker_go_title, stations, 20, false, callsign -> {
             Intent intent = new Intent(requireContext(), NavigationActivity.class);
             intent.putExtra(NavigationActivity.EXTRA_CALLSIGN, callsign);
             startActivity(intent);

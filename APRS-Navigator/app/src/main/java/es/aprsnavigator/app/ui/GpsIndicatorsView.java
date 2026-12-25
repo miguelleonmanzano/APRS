@@ -90,22 +90,25 @@ public class GpsIndicatorsView extends LinearLayout {
         mobileGps = new MobileGpsMonitor(context);
         compass = new CompassSensor(context, (heading, needsCalibration) -> { });
         controller = ((AprsApp) context.getApplicationContext()).getConnectionController();
+        ChipActions.attach(this);
     }
 
+    /** Los chips ya llevan sus propias acciones (ChipActions); estos métodos se conservan sin efecto. */
     public void setOnAprsClickListener(@Nullable OnClickListener listener) {
-        aprsChip.setOnClickListener(listener);
     }
 
     public void setOnMobileClickListener(@Nullable OnClickListener listener) {
-        mobileChip.setOnClickListener(listener);
     }
 
     public void setOnBluetoothClickListener(@Nullable OnClickListener listener) {
-        btChip.setOnClickListener(listener);
     }
 
     MobileGpsMonitor mobileGps() {
         return mobileGps;
+    }
+
+    CompassSensor compass() {
+        return compass;
     }
 
     /** Se llama al mostrarse u ocultarse la pantalla, la pestaña o la app. */
@@ -150,6 +153,7 @@ public class GpsIndicatorsView extends LinearLayout {
         compassBadge.setBackgroundTintList(color(working ? R.color.status_green : R.color.status_red));
         describe(compassChip, getContext().getString(working
                 ? R.string.compass_indicator_ok : R.string.compass_indicator_bad));
+        ChipActions.decorate(this);
     }
 
     private ColorStateList color(int res) {

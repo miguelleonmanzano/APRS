@@ -102,8 +102,16 @@ public class MobileGpsMonitor {
     }
 
     @SuppressLint("MissingPermission")
+    int usedSats() {
+        return usedSats;
+    }
+
+    int visibleSats() {
+        return visibleSats;
+    }
+
     private void register() {
-        if (locationManager == null || !started) return;
+        if (!ChipActions.mobileEnabled(context) || locationManager == null || !started) return;
         try {
             locationManager.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f,
                     gpsListener, Looper.getMainLooper());

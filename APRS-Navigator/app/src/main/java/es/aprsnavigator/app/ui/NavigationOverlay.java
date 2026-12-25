@@ -43,6 +43,8 @@ public class NavigationOverlay extends Overlay {
     private final Paint labelStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint titlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint timePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint arrowOutline = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint arrowFill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint userLabelBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint userLabelTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -170,42 +172,32 @@ public class NavigationOverlay extends Overlay {
             drawTargetLabel(canvas, mapView, x, y, target);
         }
 
-        // 3) Posición actual (azul) con flecha de rumbo si el GPS la proporciona.
-        if (userPoint != null) {
-            float x = userPoint.x;
-            float y = userPoint.y;
-            canvas.drawCircle(x, y, dp(14f), haloPaint);
-            markerPaint.setColor(ContextCompat.getColor(context, R.color.role_tracker));
-            canvas.drawCircle(x, y, dp(8.5f), markerPaint);
-            canvas.drawCircle(x, y, dp(8.5f), strokePaint);
-            glyphPaint.setColor(Color.WHITE);
-            if (!Float.isNaN(userBearing)) {
-                canvas.save();
-                canvas.rotate(userBearing, x, y);
-                Path arrow = new Path();
-                float s = dp(4.6f);
-                arrow.moveTo(x, y - s * 1.15f);
-                arrow.lineTo(x + s * 0.95f, y + s * 0.95f);
-                arrow.lineTo(x, y + s * 0.45f);
-                arrow.lineTo(x - s * 0.95f, y + s * 0.95f);
-                arrow.close();
-                canvas.drawPath(arrow, glyphPaint);
-                canvas.restore();
-            } else {
-                canvas.drawCircle(x, y, dp(2.8f), glyphPaint);
-            }
-            drawUserTag(canvas, mapView, x, y);
-        }
+        // 3) Nuestra posición: un solo punto (el del GPS más fiable), con la misma flecha que Navegar.
+        if (userPoint != null) drawArrow(canvas, userPoint.x, userPoint.y);
+    }
 
-        // 4) Nuestra estación, por encima de todo.
-        if (own != null && own.isPositioned()) {
-            Point p = projection.toPixels(new GeoPoint(own.lat, own.lon), null);
-            ownGlow.draw(canvas, p.x, p.y);
-            markerPaint.setColor(ContextCompat.getColor(context, R.color.role_tracker));
-            canvas.drawCircle(p.x, p.y, dp(10f), markerPaint);
-            canvas.drawCircle(p.x, p.y, dp(10f), strokePaint);
-            drawTargetLabel(canvas, mapView, p.x, p.y, own);
-        }
+    /** Flecha de avance como la de Navegar (sin glow): según el rumbo si se conoce, o al norte en gris. */
+    private void drawArrow(Canvas canvas, float x, float y) {
+        float s = dp(11f);
+        Path arrow = new Path();
+        arrow.moveTo(x, y - s * 1.45f);
+        arrow.lineTo(x + s * 1.0f, y + s * 1.02f);
+        arrow.lineTo(x, y + s * 0.4f);
+        arrow.lineTo(x - s * 1.0f, y + s * 1.02f);
+        arrow.close();
+        boolean known = !Float.isNaN(userBearing);
+        arrowOutline.setStyle(Paint.Style.STROKE);
+        arrowOutline.setStrokeWidth(dp(5f));
+        arrowOutline.setStrokeCap(Paint.Cap.ROUND);
+        arrowOutline.setStrokeJoin(Paint.Join.ROUND);
+        arrowOutline.setColor(Color.WHITE);
+        arrowFill.setStyle(Paint.Style.FILL);
+        arrowFill.setColor(ContextCompat.getColor(context, known ? R.color.role_tracker : R.color.role_unknown));
+        canvas.save();
+        canvas.rotate(known ? userBearing : 0f, x, y);
+        canvas.drawPath(arrow, arrowOutline);
+        canvas.drawPath(arrow, arrowFill);
+        canvas.restore();
     }
 
     private void drawTargetLabel(Canvas canvas, MapView mapView, float x, float y, AprsNode node) {

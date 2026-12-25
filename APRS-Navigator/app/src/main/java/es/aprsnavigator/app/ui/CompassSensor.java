@@ -39,8 +39,20 @@ final class CompassSensor implements SensorEventListener {
         sensor = s;
     }
 
+    Sensor sensor() {
+        return sensor;
+    }
+
+    float heading() {
+        return heading;
+    }
+
+    boolean needsCalibration() {
+        return needsCalibration;
+    }
+
     void start() {
-        if (sensor != null) manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI);
+        if (sensor != null && ChipActions.compassEnabled(context)) manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI);
     }
 
     void stop() {

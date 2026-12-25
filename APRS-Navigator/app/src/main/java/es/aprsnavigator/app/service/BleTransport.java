@@ -85,6 +85,8 @@ public class BleTransport implements Transport {
     private BluetoothGattCharacteristic primaryNotify;
     private BluetoothGattCharacteristic auxNotify;
     private BluetoothGattCharacteristic auxWriteCharacteristic;
+    /** Canal KISS de escritura (app -> tracker) del servicio BLE-KISS: transmite por radio las tramas que se le escriben. */
+    private BluetoothGattCharacteristic kissWriteCharacteristic;
     private AprsStreamDecoder decoder;
     private NmeaGpsParser nmeaParser;
     private static final int PREFERRED_MTU = 247;
@@ -145,6 +147,7 @@ public class BleTransport implements Transport {
         this.primaryNotify = null;
         this.auxNotify = null;
         this.auxWriteCharacteristic = null;
+        this.kissWriteCharacteristic = null;
         this.identityQueue.clear();
         this.deviceAddress = AppPrefs.getBleMac(context);
         this.deviceName = AppPrefs.getBleName(context);
@@ -246,8 +249,9 @@ public class BleTransport implements Transport {
             // eventos en solo lectura; se activa además del KISS para no perder tramas.
             auxNotify = KISS_RX_NOTIFY.equals(rx.getUuid()) ? findCharacteristic(g, NUS_TX_NOTIFY) : null;
             // El canal NUS de escritura (app -> tracker) solo se usa para la consulta de
-            // posición ?APRSP mientras la pantalla «Ir a» está activa.
+            // posición ?APRSP mientras la pantalla «Rastreo» está activa.
             auxWriteCharacteristic = auxNotify != null ? findCharacteristic(g, NUS_RX_WRITE) : null;
+            kissWriteCharacteristic = KISS_RX_NOTIFY.equals(rx.getUuid()) ? findCharacteristic(g, KISS_TX_WRITE) : null;
             collectIdentityCharacteristics(g);
             try {
                 if (!beginNotification(g, rx, STAGE_PRIMARY)) {
@@ -376,6 +380,9 @@ public class BleTransport implements Transport {
     }
 
     private void processNotification(BluetoothGattCharacteristic characteristic, byte[] value) {
+        if (characteristic != null) {
+            Log.d(TAG, "datos BLE de " + characteristic.getUuid() + ": " + (value == null ? 0 : value.length) + " bytes");
+        }
         if (value == null || value.length == 0 || callback == null || characteristic == null) return;
         UUID uuid = characteristic.getUuid();
         if (primaryNotify != null && primaryNotify.getUuid().equals(uuid)) {
@@ -606,19 +613,26 @@ public class BleTransport implements Transport {
         }
     }
 
-    @SuppressLint("MissingPermission")
     private boolean writeNus(JSONObject cmd) {
+        return writeBytes(auxWriteCharacteristic, (cmd.toString() + "\n").getBytes(StandardCharsets.UTF_8));
+    }
+
+    @SuppressLint("MissingPermission")
+    private boolean writeBytes(BluetoothGattCharacteristic writeChar, byte[] payload) {
         BluetoothGatt g = gatt;
-        BluetoothGattCharacteristic writeChar = auxWriteCharacteristic;
         if (closed || g == null || writeChar == null) return false;
         try {
-            byte[] payload = (cmd.toString() + "\n").getBytes(StandardCharsets.UTF_8);
             int result;
+            // Si el canal solo admite escritura sin respuesta, se usa ese tipo.
+            int props = writeChar.getProperties();
+            int writeType = (props & BluetoothGattCharacteristic.PROPERTY_WRITE) == 0
+                    && (props & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0
+                    ? BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE : BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                result = g.writeCharacteristic(writeChar, payload, BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+                result = g.writeCharacteristic(writeChar, payload, writeType);
             } else {
                 //noinspection deprecation
-                writeChar.setWriteType(BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT);
+                writeChar.setWriteType(writeType);
                 //noinspection deprecation
                 writeChar.setValue(payload);
                 //noinspection deprecation
@@ -626,7 +640,7 @@ public class BleTransport implements Transport {
             }
             return result == BluetoothStatusCodes.SUCCESS;
         } catch (Exception e) {
-            Log.w(TAG, "No se pudo escribir en el canal NUS", e);
+            Log.w(TAG, "No se pudo escribir en el canal BLE", e);
             return false;
         }
     }
@@ -639,8 +653,12 @@ public class BleTransport implements Transport {
      */
     @Override
     public boolean sendMessage(String to, String text) {
-        if (closed || gatt == null || auxWriteCharacteristic == null || primaryNotify == null
-                || !primaryNotify.getUuid().equals(KISS_RX_NOTIFY) || !connectedEmitted) {
+        if (closed || gatt == null || (auxWriteCharacteristic == null && kissWriteCharacteristic == null)
+                || primaryNotify == null || !primaryNotify.getUuid().equals(KISS_RX_NOTIFY) || !connectedEmitted) {
+            return false;
+        }
+        if (ownCallsign.isEmpty() && auxWriteCharacteristic == null) {
+            Log.w(TAG, "consulta APRS RF: aún no se conoce el indicativo propio, no se transmite");
             return false;
         }
         if (ownCallsign.isEmpty()) {
@@ -670,10 +688,7 @@ public class BleTransport implements Transport {
             // La consulta sale siempre por RF desde el tracker; la app nunca usa TCP-IP ni
             // internet. Sin RFONLY/NOGATE: si un iGate quiere repetirla por APRS-IS, es libre.
             String tnc2 = ownCallsign + ">APZCHT,WIDE1-1::" + addressee + ":" + text + "{" + nextMessageId;
-            JSONObject cmd = new JSONObject();
-            cmd.put("cmd", "raw");
-            cmd.put("tnc2", tnc2);
-            boolean ok = writeNus(cmd);
+            boolean ok = transmitTnc2(tnc2);
             Log.d(TAG, "consulta APRS RF -> " + dest + " [" + text + "]: " + tnc2
                     + " (" + (ok ? "escrita en NUS" : "error") + ")");
             return ok;
@@ -681,6 +696,13 @@ public class BleTransport implements Transport {
             Log.w(TAG, "No se pudo enviar la consulta APRS por NUS", e);
             return false;
         }
+    }
+
+    /** true si el equipo puede transmitir tramas por radio (NUS de Chirptenna o BLE-KISS). */
+    @Override
+    public boolean canSendRaw() {
+        return !closed && gatt != null && connectedEmitted
+                && (auxWriteCharacteristic != null || kissWriteCharacteristic != null);
     }
 
     @Override
@@ -708,6 +730,42 @@ public class BleTransport implements Transport {
             Log.w(TAG, "No se pudo enviar el mensaje por NUS", e);
             return false;
         }
+    }
+
+    @Override
+    public void requestStatus() {
+        requestOwnCallsign();
+    }
+
+    @Override
+    public boolean sendRawFrame(String tnc2) {
+        if (closed || tnc2 == null || tnc2.isEmpty()) return false;
+        boolean ok = transmitTnc2(tnc2);
+        Log.d(TAG, "trama RF -> " + tnc2 + (ok ? " (escrita)" : " (error)"));
+        return ok;
+    }
+
+    /**
+     * Transmite una trama TNC2 por radio a través del tracker: como «raw» por el canal NUS de
+     * Chirptenna o, si el equipo solo tiene BLE-KISS (LoRa APRS Tracker), como trama AX.25/KISS
+     * escrita en su canal de transmisión.
+     */
+    private boolean transmitTnc2(String tnc2) {
+        try {
+            if (auxWriteCharacteristic != null) {
+                JSONObject cmd = new JSONObject();
+                cmd.put("cmd", "raw");
+                cmd.put("tnc2", tnc2);
+                return writeNus(cmd);
+            }
+            if (kissWriteCharacteristic != null) {
+                byte[] kiss = es.aprsnavigator.app.aprs.Ax25Kiss.encodeTnc2(tnc2);
+                return kiss != null && writeBytes(kissWriteCharacteristic, kiss);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "No se pudo transmitir la trama", e);
+        }
+        return false;
     }
 
     private BluetoothGattCharacteristic findNotifyCharacteristic(BluetoothGatt g) {

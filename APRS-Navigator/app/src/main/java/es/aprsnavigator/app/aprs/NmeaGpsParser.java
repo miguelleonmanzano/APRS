@@ -26,6 +26,8 @@ public final class NmeaGpsParser {
     public static final long GSV_TALKER_TTL_MS = 5000L;
 
     private boolean hasFix;
+    private double lat = Double.NaN;
+    private double lon = Double.NaN;
     private int ggaSats = -1;
     private int gsaSats = -1;
     private final Map<String, GsvTalker> gsvTalkers = new HashMap<>();
@@ -39,6 +41,8 @@ public final class NmeaGpsParser {
 
     public synchronized void reset() {
         hasFix = false;
+        lat = Double.NaN;
+        lon = Double.NaN;
         ggaSats = -1;
         gsaSats = -1;
         gsvTalkers.clear();
@@ -86,17 +90,40 @@ public final class NmeaGpsParser {
         else if (gsaSats >= 0) sats = gsaSats;
         else sats = visibleSats(now);
 
-        TrackerGpsStatus status = new TrackerGpsStatus(true, hasFix, sats);
+        TrackerGpsStatus status = new TrackerGpsStatus(true, hasFix, sats, hasFix ? lat : Double.NaN, hasFix ? lon : Double.NaN);
         if (lastEmitted != null && lastEmitAt != Long.MIN_VALUE
                 && now >= lastEmitAt && now - lastEmitAt < REFRESH_INTERVAL_MS
                 && lastEmitted.present == status.present
                 && lastEmitted.fix == status.fix
-                && lastEmitted.sats == status.sats) {
+                && lastEmitted.sats == status.sats
+                && Double.compare(lastEmitted.lat, status.lat) == 0
+                && Double.compare(lastEmitted.lon, status.lon) == 0) {
             return null;
         }
         lastEmitted = status;
         lastEmitAt = now;
         return status;
+    }
+
+    private void setPosition(String latText, String ns, String lonText, String ew) {
+        double la = nmeaDegrees(latText, 2);
+        double lo = nmeaDegrees(lonText, 3);
+        if (Double.isNaN(la) || Double.isNaN(lo)) return;
+        lat = "S".equalsIgnoreCase(ns.trim()) ? -la : la;
+        lon = "W".equalsIgnoreCase(ew.trim()) ? -lo : lo;
+    }
+
+    /** «ddmm.mmmm» (o «dddmm.mmmm») a grados decimales; NaN si no se puede leer. */
+    static double nmeaDegrees(String value, int degreeDigits) {
+        try {
+            String v = value.trim();
+            if (v.length() <= degreeDigits) return Double.NaN;
+            double degrees = Double.parseDouble(v.substring(0, degreeDigits));
+            double minutes = Double.parseDouble(v.substring(degreeDigits));
+            return degrees + minutes / 60.0;
+        } catch (NumberFormatException e) {
+            return Double.NaN;
+        }
     }
 
     private boolean applyGga(String[] f) {
@@ -106,6 +133,7 @@ public final class NmeaGpsParser {
         if (sats >= 0) ggaSats = Math.min(99, sats);
         // TinyGPS++ da por buena la posición con calidad > 0 y coordenadas válidas.
         hasFix = quality > 0 && validCoords(f[2], f[3], f[4], f[5]);
+        if (hasFix) setPosition(f[2], f[3], f[4], f[5]);
         return true;
     }
 
@@ -114,6 +142,7 @@ public final class NmeaGpsParser {
         String status = f[2].trim();
         if (status.isEmpty()) return false;
         hasFix = "A".equalsIgnoreCase(status) && validCoords(f[3], f[4], f[5], f[6]);
+        if (hasFix) setPosition(f[3], f[4], f[5], f[6]);
         return true;
     }
 

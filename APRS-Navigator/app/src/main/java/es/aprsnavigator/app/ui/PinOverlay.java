@@ -20,7 +20,7 @@ import org.osmdroid.views.overlay.Overlay;
 import es.aprsnavigator.app.R;
 
 /**
- * Chincheta que el usuario pone con una pulsación larga, con el botón «Ir a» encima.
+ * Chincheta que el usuario pone con una pulsación larga, con el botón «Rastreo» encima.
  * Tocar en otro punto del mapa la quita.
  */
 final class PinOverlay extends Overlay {
@@ -77,12 +77,12 @@ final class PinOverlay extends Overlay {
         fill.setColor(Color.WHITE);
         canvas.drawCircle(p.x, cy, dp(4.5f), fill);
 
-        button.set(p.x - dp(36f), cy - dp(56f), p.x + dp(36f), cy - dp(20f));
+        button.set(p.x - dp(52f), cy - dp(56f), p.x + dp(52f), cy - dp(20f));
         fill.setColor(colorButton);
         canvas.drawRoundRect(button, dp(18f), dp(18f), fill);
         canvas.drawRoundRect(button, dp(18f), dp(18f), stroke);
         Paint.FontMetrics fm = text.getFontMetrics();
-        canvas.drawText("Ir a", button.centerX(), button.centerY() - (fm.ascent + fm.descent) / 2f, text);
+        canvas.drawText("Rastreo", button.centerX(), button.centerY() - (fm.ascent + fm.descent) / 2f, text);
     }
 
     @Override

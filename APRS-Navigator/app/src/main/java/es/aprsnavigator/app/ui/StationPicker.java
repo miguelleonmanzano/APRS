@@ -27,7 +27,7 @@ import es.aprsnavigator.app.R;
 import es.aprsnavigator.app.aprs.MessageRules;
 import es.aprsnavigator.app.model.AprsNode;
 
-/** Buscador de estaciones de «Ir a» y «Nuevo mensaje»: por indicativo o comentario. */
+/** Buscador de estaciones de «Rastreo» y «Nuevo mensaje»: por indicativo o comentario. */
 final class StationPicker {
     private static final class Row {
         final String callsign;
@@ -49,6 +49,14 @@ final class StationPicker {
      */
     static void show(Context context, int title, List<AprsNode> stations, boolean allowTyped,
                      Consumer<String> onPick) {
+        show(context, title, stations, 0, allowTyped, onPick);
+    }
+
+    /**
+     * @param maxStations máximo de estaciones recientes que se listan sin filtrar (0 = sin límite)
+     */
+    static void show(Context context, int title, List<AprsNode> stations, int maxStations,
+                     boolean allowTyped, Consumer<String> onPick) {
         List<AprsNode> sorted = new ArrayList<>(stations);
         sorted.sort((a, b) -> Long.compare(b.lastSeen, a.lastSeen));
         List<Row> rows = new ArrayList<>();
@@ -90,7 +98,11 @@ final class StationPicker {
             String query = input.getText().toString().trim().toUpperCase(Locale.ROOT);
             rows.clear();
             boolean exact = false;
+            int shown = 0;
             for (AprsNode n : sorted) {
+                // Sin búsqueda se muestran solo las últimas «maxStations» estaciones escuchadas;
+                // al escribir, se puede buscar en toda la ventana de estaciones recientes.
+                if (query.isEmpty() && maxStations > 0 && shown >= maxStations) break;
                 String comment = n.comment == null ? "" : n.comment.trim();
                 if (!query.isEmpty() && !n.callsign.toUpperCase(Locale.ROOT).contains(query)
                         && !comment.toUpperCase(Locale.ROOT).contains(query)) {
@@ -98,8 +110,10 @@ final class StationPicker {
                 }
                 exact |= n.callsign.equalsIgnoreCase(query);
                 String heard = UiUtils.formatLastPacketTime(context, n.lastSeen, System.currentTimeMillis());
+                String detail = context.getString(R.string.picker_last_heard, heard);
                 rows.add(new Row(n.callsign, n.callsign,
-                        comment.isEmpty() ? heard : heard + " \u00b7 " + comment));
+                        comment.isEmpty() ? detail : detail + " \u00b7 " + comment));
+                shown++;
             }
             if (allowTyped && !exact && MessageRules.isValidCallsign(query)) {
                 rows.add(0, new Row(query, context.getString(R.string.picker_typed, query), ""));

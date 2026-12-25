@@ -28,6 +28,23 @@ public class NmeaGpsParserTest {
     }
 
     @Test
+    public void ggaGivesPositionInDecimalDegrees() {
+        NmeaGpsParser parser = new NmeaGpsParser();
+        TrackerGpsStatus fixed = parser.feed(
+                "$GPGGA,120001.00,3930.00,N,00115.00,W,1,07,1.0,700,M,,M,,", 2000L);
+        assertTrue(fixed.hasPosition());
+        assertEquals(39.5, fixed.lat, 1e-9);
+        assertEquals(-1.25, fixed.lon, 1e-9);
+    }
+
+    @Test
+    public void noPositionWithoutFix() {
+        NmeaGpsParser parser = new NmeaGpsParser();
+        TrackerGpsStatus searching = parser.feed("$GPGGA,120000.00,,,,,0,03,,,M,,M,,", 1000L);
+        assertFalse(searching.hasPosition());
+    }
+
+    @Test
     public void nmeaSplitInChunksBetweenKissFramesReachesTheListener() {
         List<String> lines = new ArrayList<>();
         AprsStreamDecoder decoder = new AprsStreamDecoder((line, now) -> lines.add(line));

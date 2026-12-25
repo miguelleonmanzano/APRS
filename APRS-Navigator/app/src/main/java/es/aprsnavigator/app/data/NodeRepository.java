@@ -200,6 +200,45 @@ public class NodeRepository {
         return stored;
     }
 
+    /**
+     * Posición que el GPS del tracker tiene en memoria (NMEA o evento de estado), aunque la estación
+     * no la haya transmitido. Actualiza solo las coordenadas: no cuenta como trama recibida ni
+     * toca el símbolo, el comentario ni la hora de la última trama.
+     */
+    public synchronized void recordTrackerPosition(String callsign, double lat, double lon, long now, String origin) {
+        if (!AprsParser.isValidCallsign(callsign) || !GeoUtils.isValidPosition(lat, lon)) return;
+        db.beginTransaction();
+        try {
+            AprsNode node = queryNode(callsign);
+            long previousPositionTime = 0;
+            if (node == null) {
+                node = new AprsNode();
+                node.callsign = callsign;
+                node.firstSeen = now;
+                node.lastSeen = now;
+                node.role = NodeRole.TRACKER;
+            } else {
+                previousPositionTime = node.lastPositionTime;
+            }
+            boolean hadPosition = node.hasPosition;
+            double movedKm = hadPosition ? GeoUtils.haversineKm(node.lat, node.lon, lat, lon) : Double.MAX_VALUE;
+            node.origin = "demo".equals(origin) ? "demo" : "live";
+            node.lat = lat;
+            node.lon = lon;
+            node.hasPosition = true;
+            node.lastPositionTime = now;
+            writeNode(node);
+            if (!hadPosition || movedKm >= TRACK_POINT_KM || now - previousPositionTime >= 600_000L) {
+                insertPosition(node);
+                pruneHistory(callsign);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        notifyChanged();
+    }
+
     private void insertPosition(AprsNode node) {
         ContentValues cv = new ContentValues();
         cv.put("callsign", node.callsign);

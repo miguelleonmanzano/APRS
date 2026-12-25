@@ -58,4 +58,18 @@ public interface Transport {
     default boolean sendChat(String to, String text) {
         return false;
     }
+
+    /** true si la fuente puede transmitir tramas por radio (baliza, consulta ?APRSP). */
+    default boolean canSendRaw() {
+        return false;
+    }
+
+    /** Pide al equipo su estado (indicativo y GPS con su posición); sin efecto si no lo admite. */
+    default void requestStatus() {
+    }
+
+    /** Transmite por radio una trama TNC2 tal cual (por ejemplo una baliza); false si la fuente no puede. */
+    default boolean sendRawFrame(String tnc2) {
+        return false;
+    }
 }

@@ -109,6 +109,7 @@ public class NavigatorActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         binding = ActivityNavigatorBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        ScreenExtras.navigator(this);
         applyWindowInsets();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -312,7 +313,11 @@ public class NavigatorActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         repository.addListener(repositoryListener);
-        if (controller != null) controller.addListener(connectionListener);
+        if (controller != null) {
+            controller.addListener(connectionListener);
+            // La posición que el GPS del tracker tenga en memoria se recupera aunque no haya balizado.
+            controller.requestTrackerStatus();
+        }
         if (mapView != null) mapView.onResume();
         refreshTarget();
         handler.removeCallbacks(ticker);

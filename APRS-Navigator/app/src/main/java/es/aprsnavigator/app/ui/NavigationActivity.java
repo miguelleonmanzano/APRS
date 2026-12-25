@@ -51,7 +51,7 @@ import es.aprsnavigator.app.model.NodeRole;
 import es.aprsnavigator.app.service.ConnectionController;
 
 /**
- * Pantalla «Ir a»: mapa de navegación offline con la posición actual del teléfono,
+ * Pantalla «Rastreo»: mapa de navegación offline con la posición actual del teléfono,
  * el destino APRS en su última posición conocida, rumbo y distancia en línea recta.
  */
 public class NavigationActivity extends AppCompatActivity {
@@ -65,6 +65,12 @@ public class NavigationActivity extends AppCompatActivity {
     /** Consulta APRS dirigida que pide a la estación que devuelva su posición. */
     private static final String POSITION_QUERY = "?APRSP";
     private static final long QUERY_INTERVAL_MS = 5 * 60 * 1000L;
+    /** Una posición del GPS del móvil más vieja que esto ya no cuenta como «actual». */
+    private static final long PHONE_FIX_MAX_AGE_MS = 60 * 1000L;
+    /** Precisión máxima (m) para fiarse del GPS del móvil frente al del tracker. */
+    private static final float PHONE_FIX_MAX_ACCURACY_M = 50f;
+    /** Una posición del tracker de hace menos de esto se considera reciente. */
+    private static final long TRACKER_FIX_FRESH_MS = 3 * 60 * 1000L;
     /** Evita repetir la consulta si la pantalla se reanuda brevemente (p. ej. diálogo de permisos). */
     private static final long QUERY_MIN_REENTRY_MS = 30 * 1000L;
 
@@ -78,7 +84,7 @@ public class NavigationActivity extends AppCompatActivity {
     private String callsign;
     private AprsNode target;
     private boolean pinTarget;
-    /** Recorrido del teléfono mientras «Ir a» está abierto, por si no hay ruta del tracker. */
+    /** Recorrido del teléfono mientras «Rastreo» está abierto, por si no hay ruta del tracker. */
     private final List<GeoPoint> phonePath = new ArrayList<>();
     private Location currentLocation;
     private boolean autoFit = true;
@@ -91,6 +97,51 @@ public class NavigationActivity extends AppCompatActivity {
     private float magneticHeading = Float.NaN;
     private boolean compassNeedsCalibration;
     private long lastQueryAttemptAt;
+    private long lastReplyShownAt;
+    private long lastPingShownAt;
+    private final Runnable hideTag = () -> {
+        if (binding != null) binding.navPingLabel.setVisibility(View.GONE);
+    };
+    private final ConnectionController.Listener replyListener = new ConnectionController.Listener() {
+        @Override
+        public void onConnectionChanged(es.aprsnavigator.app.model.ConnectionSnapshot s) {
+            handler.post(() -> {
+                if (binding == null || target == null || pinTarget) return;
+                if (s.queryPingAt > lastPingShownAt) {
+                    lastPingShownAt = s.queryPingAt;
+                    String mine = controller.getOwnCallsign().trim();
+                    showTag(mine.isEmpty() ? "PING" : "PING  " + mine, 0xFF1565C0, 0xFFFFFFFF);
+                }
+                if (s.queryReplyAt > lastReplyShownAt) {
+                    lastReplyShownAt = s.queryReplyAt;
+                    if (!s.queryReplyFrom.equalsIgnoreCase(target.callsign)) return;
+                    // PONG con la calidad de la señal de vuelta (si el tracker la informa) y su color.
+                    StringBuilder sb = new StringBuilder("PONG  ").append(target.callsign);
+                    if (!Double.isNaN(s.queryReplySnr)) sb.append(String.format(Locale.ROOT, "  SNR %.1f dB", s.queryReplySnr));
+                    if (!Double.isNaN(s.queryReplyRssi)) sb.append(String.format(Locale.ROOT, "  RSSI %.0f dBm", s.queryReplyRssi));
+                    switch (es.aprsnavigator.app.aprs.SignalQuality.rate(s.queryReplySnr, s.queryReplyRssi)) {
+                        case GOOD: showTag(sb.toString(), 0xFF2E7D32, 0xFFFFFFFF); break;
+                        case FAIR: showTag(sb.toString(), 0xFFFBC02D, 0xFF000000); break;
+                        default: showTag(sb.toString(), 0xFFC62828, 0xFFFFFFFF); break;
+                    }
+                }
+            });
+        }
+
+        @Override
+        public void onLog(String line) {
+        }
+    };
+
+    /** Etiqueta bajo los indicadores durante tres segundos: PING al transmitir, PONG al contestar el destino. */
+    private void showTag(String text, int color, int textColor) {
+        binding.navPingLabel.setText(text);
+        binding.navPingLabel.setTextColor(textColor);
+        binding.navPingLabel.getBackground().mutate().setTint(color);
+        binding.navPingLabel.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideTag);
+        handler.postDelayed(hideTag, 3000L);
+    }
     private long lastQuerySentAt;
     private boolean lastQuerySent;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -101,6 +152,22 @@ public class NavigationActivity extends AppCompatActivity {
             if (binding == null) return;
             attemptPositionQuery();
             handler.postDelayed(this, QUERY_INTERVAL_MS);
+        }
+    };
+
+    /** Revisa cada 2 s si el GPS del móvil sigue dando posición, para el cartel y el respaldo del tracker. */
+    private boolean lastPhoneFixFresh = true;
+    private final Runnable gpsWatch = new Runnable() {
+        @Override
+        public void run() {
+            if (binding == null) return;
+            boolean fresh = phoneFixFresh();
+            if (fresh != lastPhoneFixFresh) {
+                lastPhoneFixFresh = fresh;
+                updateNavigation();
+            }
+            updateGpsCard();
+            handler.postDelayed(this, 2000L);
         }
     };
 
@@ -131,6 +198,7 @@ public class NavigationActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         binding = ActivityNavigationBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        ScreenExtras.foxHunt(this);
         applyWindowInsets();
 
         AprsApp app = (AprsApp) getApplication();
@@ -270,7 +338,7 @@ public class NavigationActivity extends AppCompatActivity {
     }
 
     private void startLocationUpdates() {
-        if (!hasLocationPermission() || locationManager == null) return;
+        if (!ChipActions.mobileEnabled(this) || !hasLocationPermission() || locationManager == null) return;
         try {
             if (currentLocation == null) {
                 for (String provider : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER, LocationManager.PASSIVE_PROVIDER}) {
@@ -290,6 +358,56 @@ public class NavigationActivity extends AppCompatActivity {
         } catch (SecurityException ignored) {
             // el diálogo de permisos volverá a mostrarse si es necesario
         }
+    }
+
+    /** true si el GPS del móvil está activo en la app y ha dado una posición reciente. */
+    private boolean phoneFixFresh() {
+        return ChipActions.mobileEnabled(this) && hasLocationPermission() && currentLocation != null
+                && System.currentTimeMillis() - currentLocation.getTime() <= PHONE_FIX_MAX_AGE_MS;
+    }
+
+    /**
+     * Nuestra posición: la del GPS del móvil si es reciente; si no, la última del tracker (la app
+     * debe servir sin red ni GPS del móvil) y, como último recurso, la última del móvil aunque sea vieja.
+     */
+    private Location here() {
+        Location phone = phoneFixFresh() ? currentLocation : null;
+        Location tracker = trackerLocation();
+        long now = System.currentTimeMillis();
+        // El GPS del móvil, si da posición reciente y precisa, manda: se actualiza cada segundo.
+        if (phone != null && (!phone.hasAccuracy() || phone.getAccuracy() <= PHONE_FIX_MAX_ACCURACY_M)) return phone;
+        // Si el móvil es impreciso, gana el tracker solo si su posición es reciente.
+        if (tracker != null && now - tracker.getTime() <= TRACKER_FIX_FRESH_MS) return tracker;
+        if (phone != null) return phone;
+        if (tracker != null) return tracker;
+        return currentLocation;
+    }
+
+    /** Última posición del GPS del tracker (la de nuestro nodo), o null si no la hay. */
+    private Location trackerLocation() {
+        String mine = controller.getOwnCallsign().trim().toUpperCase(Locale.ROOT);
+        AprsNode node = mine.isEmpty() ? null : repository.getNode(mine);
+        if (node == null || !node.isPositioned()) return null;
+        Location fromTracker = new Location(TRACKER_PROVIDER);
+        fromTracker.setLatitude(node.lat);
+        fromTracker.setLongitude(node.lon);
+        fromTracker.setTime(node.lastPositionTime);
+        return fromTracker;
+    }
+
+    private static final String TRACKER_PROVIDER = "tracker";
+
+    /** Cartel «Buscando señal GPS» mientras el móvil no da posición; avisa de que se usa la del tracker. */
+    private void updateGpsCard() {
+        if (binding == null) return;
+        boolean fresh = phoneFixFresh();
+        binding.navGpsCard.setVisibility(fresh ? View.GONE : View.VISIBLE);
+        if (fresh) return;
+        Location here = here();
+        boolean tracker = here != null && TRACKER_PROVIDER.equals(here.getProvider());
+        binding.navGpsCard.setText(tracker
+                ? getString(R.string.nav_gps_searching_card) + "\n" + getString(R.string.nav_gps_using_tracker)
+                : getString(R.string.nav_gps_searching_card));
     }
 
     private void stopLocationUpdates() {
@@ -342,14 +460,17 @@ public class NavigationActivity extends AppCompatActivity {
         binding.btnNavPermission.setVisibility(permission ? View.GONE : View.VISIBLE);
         GeoPoint targetPoint = new GeoPoint(target.lat, target.lon);
 
-        if (permission && currentLocation != null) {
-            double distanceKm = GeoUtils.haversineKm(currentLocation.getLatitude(), currentLocation.getLongitude(),
+        Location me = here();
+        if (me != null) {
+            double distanceKm = GeoUtils.haversineKm(me.getLatitude(), me.getLongitude(),
                     target.lat, target.lon);
             binding.navDistance.setText(GeoUtils.formatDistance(distanceKm));
-            String coord = GeoUtils.formatCoord(currentLocation.getLatitude(), currentLocation.getLongitude());
-            if (currentLocation.hasAccuracy()) {
+            String coord = GeoUtils.formatCoord(me.getLatitude(), me.getLongitude());
+            if (TRACKER_PROVIDER.equals(me.getProvider())) {
+                binding.navMyLocation.setText(getString(R.string.nav_my_location_tracker, coord));
+            } else if (me.hasAccuracy()) {
                 binding.navMyLocation.setText(getString(R.string.nav_my_location, coord,
-                        Math.round(currentLocation.getAccuracy())));
+                        Math.round(me.getAccuracy())));
             } else {
                 binding.navMyLocation.setText(getString(R.string.nav_my_location_no_accuracy, coord));
             }
@@ -368,7 +489,7 @@ public class NavigationActivity extends AppCompatActivity {
 
         String mine = controller.getOwnCallsign().trim().toUpperCase(Locale.ROOT);
         own = mine.isEmpty() || mine.equalsIgnoreCase(target.callsign) ? null : repository.getNode(mine);
-        overlay.setOwn(own);
+        overlay.setOwn(null); // un solo punto: el de here()
         overlay.setRoute(route(mine));
         updateDirection();
         updateQueryStatus();
@@ -408,7 +529,7 @@ public class NavigationActivity extends AppCompatActivity {
     private void updateDirection() {
         if (binding == null || target == null || mapView == null) return;
         boolean permission = hasLocationPermission();
-        Location here = permission ? currentLocation : null;
+        Location here = here();
         float heading = Float.NaN;
         if (!Float.isNaN(magneticHeading)) {
             float declination = here == null ? 0f : new GeomagneticField((float) here.getLatitude(),
@@ -456,10 +577,8 @@ public class NavigationActivity extends AppCompatActivity {
         if (mapView == null || binding == null || target == null || !mapView.isLayoutOccurred()) return;
         List<GeoPoint> points = new ArrayList<>();
         points.add(new GeoPoint(target.lat, target.lon));
-        if (own != null && own.isPositioned()) points.add(new GeoPoint(own.lat, own.lon));
-        if (currentLocation != null) {
-            points.add(new GeoPoint(currentLocation.getLatitude(), currentLocation.getLongitude()));
-        }
+        Location me = here();
+        if (me != null) points.add(new GeoPoint(me.getLatitude(), me.getLongitude()));
         double minLat = 90.0;
         double maxLat = -90.0;
         double minLon = 180.0;
@@ -505,7 +624,7 @@ public class NavigationActivity extends AppCompatActivity {
     }
 
     // ------------------------------------------------------------------
-    // Consulta de posición ?APRSP (solo mientras «Ir a» está activo)
+    // Consulta de posición ?APRSP (solo mientras «Rastreo» está activo)
     // ------------------------------------------------------------------
 
     private void startQueryLoop() {
@@ -557,7 +676,11 @@ public class NavigationActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         repository.addListener(repositoryListener);
+        lastReplyShownAt = controller.getSnapshot().queryReplyAt;
+        lastPingShownAt = controller.getSnapshot().queryPingAt;
+        controller.addListener(replyListener);
         if (mapView != null) mapView.onResume();
+        handler.post(gpsWatch);
         if (hasLocationPermission()) startLocationUpdates();
         updateNavigation();
         if (compass != null) compass.start();
@@ -566,12 +689,14 @@ public class NavigationActivity extends AppCompatActivity {
 
     @Override
     protected void onPause() {
-        // Al salir de «Ir a» se detienen las consultas ?APRSP y se dejan de esperar respuestas.
+        // Al salir de «Rastreo» se detienen las consultas ?APRSP y se dejan de esperar respuestas.
         stopQueryLoop();
         if (compass != null) compass.stop();
         magneticHeading = Float.NaN;
         if (controller != null) controller.cancelPendingPositionQueries();
         super.onPause();
+        handler.removeCallbacks(gpsWatch);
+        if (controller != null) controller.removeListener(replyListener);
         repository.removeListener(repositoryListener);
         stopLocationUpdates();
         if (mapView != null) mapView.onPause();

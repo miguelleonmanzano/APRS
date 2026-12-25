@@ -25,6 +25,13 @@ public class ConnectionSnapshot {
     public int trackerGpsSats = -1;
     /** Instante de la última trama con posición de nuestro propio indicativo (baliza del tracker). */
     public long trackerOwnPositionAt;
+    /** Última respuesta a una consulta ?APRSP: quién, cuándo y con qué señal (NaN si no se sabe). */
+    public String queryReplyFrom = "";
+    /** Instante en que el tracker transmitió nuestra consulta ?APRSP (suena el ping largo). */
+    public long queryPingAt;
+    public long queryReplyAt;
+    public double queryReplyRssi = Double.NaN;
+    public double queryReplySnr = Double.NaN;
 
     public ConnectionSnapshot() {
     }
@@ -44,6 +51,11 @@ public class ConnectionSnapshot {
         this.trackerGpsFix = other.trackerGpsFix;
         this.trackerGpsSats = other.trackerGpsSats;
         this.trackerOwnPositionAt = other.trackerOwnPositionAt;
+        this.queryReplyFrom = other.queryReplyFrom;
+        this.queryPingAt = other.queryPingAt;
+        this.queryReplyAt = other.queryReplyAt;
+        this.queryReplyRssi = other.queryReplyRssi;
+        this.queryReplySnr = other.queryReplySnr;
     }
 
     public boolean isActive() {

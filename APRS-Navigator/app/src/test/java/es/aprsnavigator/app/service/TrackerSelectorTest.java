@@ -19,7 +19,7 @@ public class TrackerSelectorTest {
 
     @Test
     public void recognizesChirptennaByNameEvenWithoutServiceUuid() {
-        TrackerSelector.Device tracker = device("02:00:00:00:00:01", "Chirptenna APRS-43E4", -70);
+        TrackerSelector.Device tracker = device("C6:8F:42:51:43:E4", "Chirptenna APRS-43E4", -70);
         assertTrue(TrackerSelector.isSupported(tracker, ""));
         assertEquals(TrackerSelector.score(tracker, ""),
                 TrackerSelector.score(device("11:22:33:44:55:66", "Chirptenna APRS-9999", -90), ""));
@@ -54,11 +54,11 @@ public class TrackerSelectorTest {
 
     @Test
     public void savedTrackerWinsEvenWithWeakerSignalOrNoAdvertisementData() {
-        TrackerSelector.Device saved = device("02:00:00:00:00:01", "", -95);
+        TrackerSelector.Device saved = device("C6:8F:42:51:43:E4", "", -95);
         TrackerSelector.Device kiss = device("AA:BB:CC:DD:EE:12", "Otro", -30, TrackerSelector.UUID_KISS_SERVICE);
         List<TrackerSelector.Device> devices = Arrays.asList(kiss, saved);
-        assertTrue(TrackerSelector.isSupported(saved, "02:00:00:00:00:01"));
-        assertSame(saved, TrackerSelector.chooseBest(devices, "02:00:00:00:00:01"));
+        assertTrue(TrackerSelector.isSupported(saved, "c6:8f:42:51:43:e4"));
+        assertSame(saved, TrackerSelector.chooseBest(devices, "C6:8F:42:51:43:E4"));
         // Sin tracker recordado se elige el BLE-KISS.
         assertSame(kiss, TrackerSelector.chooseBest(devices, ""));
     }

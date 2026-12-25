@@ -1,21 +1,27 @@
-MIT License
+﻿Copyright (c) 2026 Miguel León (miguelleonmanzano). Todos los derechos reservados / All rights reserved.
 
-Copyright (c) 2026 miguelleonmanzano (EA5KGJ)
+Queda prohibido cualquier uso de este software, código fuente, documentación y
+archivos asociados sin el permiso expreso, previo y por escrito del titular.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+En particular, queda expresamente prohibido:
+- El uso con fines comerciales, directos o indirectos.
+- La copia, modificación, fusión, publicación, distribución, sublicencia y/o
+  venta, total o parcial, sin permiso expreso del titular.
+- El uso por terceros sin autorización escrita del titular.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Este software se proporciona "TAL CUAL", sin garantías de ningún tipo, expresas
+o implícitas. En ningún caso el titular será responsable de reclamaciones,
+daños u otras responsabilidades derivadas del uso del software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Para solicitar permiso de uso: https://github.com/miguelleonmanzano
+
+---
+
+English summary (the Spanish text above is the binding version):
+
+Any use of this software, source code, documentation, and associated files is
+prohibited without the prior express written permission of the copyright holder.
+Commercial use is expressly prohibited. Copying, modification, publication,
+distribution, sublicensing, and/or sale, in whole or in part, is prohibited
+without express permission. This software is provided "AS IS", without warranty
+of any kind.

@@ -119,7 +119,7 @@ Descarga [`APRS-Navigator-1.12.8.apk`](https://github.com/miguelleonmanzano/APRS
 adb install -r APRS-Navigator-1.12.8.apk
 ```
 
-SHA-256: `c3efbb24c608484e49c4f1e31844f9ced527ebd5b7d95e23f9f9b1c79f932f9e`
+SHA-256: `fa03d055e429e2628da8b52008fcdf12cec1a2ec18eec32c86e588da0ae137b6`
 
 Es una compilación *debug*, firmada con la clave de depuración de Android.
 

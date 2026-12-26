@@ -29,14 +29,14 @@ public final class AppPrefs {
     private static final String KEY_NODE_MAX_AGE_HOURS = "node_max_age_hours";
     private static final String KEY_SOUND_ENABLED = "sound_enabled";
     private static final String KEY_LOCATION_PERMISSION_ASKED = "location_permission_asked";
-    private static final String KEY_TRACKER_CALLSIGN = "tracker_callsign";
-    private static final String KEY_TRACKER_CALLSIGN_MAC = "tracker_callsign_mac";
-    private static final String KEY_TRACKER_CALLSIGN_FROM = "tracker_callsign_from";
+    static final String KEY_TRACKER_CALLSIGN = "tracker_callsign";
+    static final String KEY_TRACKER_CALLSIGN_MAC = "tracker_callsign_mac";
+    static final String KEY_TRACKER_CALLSIGN_FROM = "tracker_callsign_from";
     private static final String KEY_KNOWN_BLE = "known_ble";
     private static final String KNOWN_NAME_PREFIX = "known_name_";
-    private static final String OWN_CALL_PREFIX = "own_call_";
+    static final String OWN_CALL_PREFIX = "own_call_";
     private static final String OWN_CALL_FROM_PREFIX = "own_call_from_";
-    private static final String KEY_OWN_CALL_MIGRATED = "own_call_migrated";
+    static final String KEY_OWN_CALL_MIGRATED = "own_call_migrated";
     public static final int DEFAULT_NODE_MAX_AGE_HOURS = 24;
 
     /** Origen del indicativo propio: de dónde lo ha sacado la app. */
@@ -190,26 +190,41 @@ public final class AppPrefs {
 
     /**
      * Indicativo propio guardado para un equipo concreto. Si ese equipo aún no lo ha dado se
-     * devuelve vacío: nunca se hereda el de otro tracker (una única migración lo asigna al
-     * equipo recordado al actualizar desde versiones que guardaban un solo valor).
+     * devuelve vacío: nunca se hereda el de otro tracker ni el valor legacy general de una
+     * versión anterior. Cada tracker tiene su propio `own_call_<MAC>`.
      */
     public static String getOwnCallsign(Context c, String mac) {
+        return resolveOwnCallsign(p(c), mac,
+                getSourceType(c), getBleMac(c), getSppMac(c));
+    }
+
+    /**
+     * Lógica pura de decisión del indicativo propio. Recibe las preferencias ya resueltas para
+     * poder probarla sin un {@link Context} de Android.
+     */
+    static String resolveOwnCallsign(SharedPreferences prefs, String mac,
+            String sourceType, String bleMac, String sppMac) {
         String key = macKey(mac);
-        if (key.isEmpty()) return getTrackerCallsign(c);
-        String stored = p(c).getString(OWN_CALL_PREFIX + key, "");
+        if (key.isEmpty()) return "";
+        String stored = prefs.getString(OWN_CALL_PREFIX + key, "");
         if (!stored.isEmpty()) return stored;
-        if (p(c).getBoolean(KEY_OWN_CALL_MIGRATED, false)) return "";
-        String legacy = getTrackerCallsign(c);
-        String remembered = rememberedMac(c);
-        SharedPreferences.Editor editor = p(c).edit().putBoolean(KEY_OWN_CALL_MIGRATED, true);
-        if (!legacy.isEmpty() && !remembered.isEmpty()) {
-            editor.putString(OWN_CALL_PREFIX + remembered, legacy);
-            editor.putString(OWN_CALL_FROM_PREFIX + remembered, CALL_FROM_STORED);
-            editor.putString(KEY_TRACKER_CALLSIGN_MAC, remembered);
+        if (prefs.getBoolean(KEY_OWN_CALL_MIGRATED, false)) return "";
+        // Migración única: versiones antiguas guardaban un solo indicativo general en
+        // tracker_callsign. Se asigna solo al equipo recordado (la fuente activa), nunca a
+        // otro tracker, y solo si ese equipo es realmente quien se está consultando.
+        String legacy = prefs.getString(KEY_TRACKER_CALLSIGN, "");
+        String remembered = SOURCE_SPP.equals(sourceType) ? macKey(sppMac) : macKey(bleMac);
+        SharedPreferences.Editor editor = prefs.edit().putBoolean(KEY_OWN_CALL_MIGRATED, true);
+        if (!legacy.isEmpty() && !remembered.isEmpty() && remembered.equals(key)) {
+            editor.putString(OWN_CALL_PREFIX + key, legacy);
+            editor.putString(OWN_CALL_FROM_PREFIX + key, CALL_FROM_STORED);
+            editor.putString(KEY_TRACKER_CALLSIGN_MAC, key);
             editor.putString(KEY_TRACKER_CALLSIGN_FROM, CALL_FROM_STORED);
+            editor.apply();
+            return legacy;
         }
         editor.apply();
-        return remembered.equals(key) ? legacy : "";
+        return "";
     }
 
     /** Dirección (normalizada) del equipo recordado para la fuente activa. */
@@ -222,11 +237,8 @@ public final class AppPrefs {
     /** De dónde salió el indicativo propio de ese equipo ({@link #CALL_FROM_STATUS}, etc.). */
     public static String getOwnCallsignSource(Context c, String mac) {
         String key = macKey(mac);
-        if (!key.isEmpty()) {
-            String stored = p(c).getString(OWN_CALL_FROM_PREFIX + key, "");
-            if (!stored.isEmpty()) return stored;
-        }
-        return p(c).getString(KEY_TRACKER_CALLSIGN_FROM, "");
+        if (key.isEmpty()) return "";
+        return p(c).getString(OWN_CALL_FROM_PREFIX + key, "");
     }
 
     /** Guarda el indicativo propio de un tracker concreto y lo deja como vigente. */

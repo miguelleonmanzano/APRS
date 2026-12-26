@@ -2,7 +2,7 @@
 
 Aplicación Android **nativa y offline** para usar el teléfono como navegador con APRS. Se conecta a un tracker (Bluetooth LE, Bluetooth SPP) o a un digipeater/iGate de la red local, guarda las estaciones que oye y las dibuja sobre un mapa que no necesita internet.
 
-**[⬇ Descargar el APK (Releases)](https://github.com/miguelleonmanzano/APRS/releases)** · Versión 1.12.5 · Android 8.0 o superior
+**[⬇ Descargar APRS Navigator 1.12.5 (APK)](https://github.com/miguelleonmanzano/APRS/releases/latest/download/APRS-Navigator-1.12.5.apk)** · Android 8.0 o superior
 
 | Mapa | Navegar | Rastreo |
 |---|---|---|
@@ -113,7 +113,7 @@ La app solo transmite en dos casos: los mensajes que envíes tú y, mientras la 
 
 ## Instalación
 
-Descarga `APRS-Navigator-1.12.5.apk` de [Releases](https://github.com/miguelleonmanzano/APRS/releases) y ábrelo en el teléfono (permitiendo instalar apps desconocidas), o usa:
+Descarga [`APRS-Navigator-1.12.5.apk`](https://github.com/miguelleonmanzano/APRS/releases/latest/download/APRS-Navigator-1.12.5.apk) y ábrelo en el teléfono (permitiendo instalar apps desconocidas), o usa:
 
 ```bash
 adb install -r APRS-Navigator-1.12.5.apk

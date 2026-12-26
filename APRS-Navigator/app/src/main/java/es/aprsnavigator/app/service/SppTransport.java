@@ -8,6 +8,8 @@ import android.content.Context;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -27,6 +29,9 @@ public class SppTransport implements Transport {
     private final Context context;
     private volatile boolean closed;
     private volatile BluetoothSocket socket;
+    private volatile OutputStream output;
+    /** true si el flujo del equipo resultó ser KISS; determina cómo se le transmite. */
+    private volatile boolean kissMode;
 
     public SppTransport(Context context) {
         this.context = context.getApplicationContext();
@@ -92,6 +97,11 @@ public class SppTransport implements Transport {
                 return;
             }
             socket = s;
+            try {
+                output = s.getOutputStream();
+            } catch (IOException ignored) {
+                output = null;                 // equipo de solo lectura
+            }
             callback.onState(ConnectionSnapshot.State.CONNECTED, deviceLabel);
             // Muchos trackers SPP llevan su indicativo en el nombre emparejado (p. ej. «EA5XXX-7»).
             String fromName = OwnCallsign.fromText(name);
@@ -112,6 +122,7 @@ public class SppTransport implements Transport {
                 if (n > 0) {
                     out.clear();
                     decoder.feed(buffer, n, System.currentTimeMillis(), out);
+                    kissMode = decoder.getMode() == AprsStreamDecoder.Mode.KISS;
                     for (ParsedPacket p : out) callback.onPacket(p);
                 }
             }
@@ -125,14 +136,44 @@ public class SppTransport implements Transport {
         } catch (IllegalArgumentException iae) {
             if (!closed) callback.onState(ConnectionSnapshot.State.ERROR, "Dirección Bluetooth no válida");
         } finally {
+            output = null;
             closeQuietly(socket);
             socket = null;
         }
     }
 
+    /**
+     * Transmite una trama TNC2 por radio a través del tracker. Los trackers LoRa con puerto
+     * serie aceptan la línea de texto tal cual; los que esperan KISS reciben la trama AX.25
+     * envuelta, así que se envían ambas formas no es posible: se usa la que el equipo entiende
+     * según cómo esté llegando su flujo de datos.
+     */
+    @Override
+    public boolean sendRawFrame(String tnc2) {
+        OutputStream out = output;
+        if (closed || out == null || tnc2 == null || tnc2.isEmpty()) return false;
+        try {
+            byte[] payload = kissMode
+                    ? es.aprsnavigator.app.aprs.Ax25Kiss.encodeTnc2(tnc2)
+                    : (tnc2 + "\r\n").getBytes(StandardCharsets.ISO_8859_1);
+            if (payload == null) return false;
+            out.write(payload);
+            out.flush();
+            return true;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean canSendRaw() {
+        return !closed && output != null;
+    }
+
     @Override
     public void close() {
         closed = true;
+        output = null;
         closeQuietly(socket);
     }
 

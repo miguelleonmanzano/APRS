@@ -139,9 +139,11 @@ public final class AprsSoundRules {
             return null;
         }
         String rest = msg.substring(prefix.length()).trim();
-        int brace = rest.indexOf(" {");
+        // El número puede venir pegado al indicativo («EA5XXX-10{18}»), no solo tras un espacio.
+        int brace = rest.indexOf('{');
         if (brace >= 0) rest = rest.substring(0, brace).trim();
         if (rest.isEmpty()) return null;
-        return new FirmwareAck(kind, rest.toUpperCase(Locale.ROOT));
+        String call = rest.toUpperCase(Locale.ROOT);
+        return AprsParser.isValidCallsign(call) ? new FirmwareAck(kind, call) : null;
     }
 }

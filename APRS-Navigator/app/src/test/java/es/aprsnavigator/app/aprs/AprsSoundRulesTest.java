@@ -34,11 +34,11 @@ public class AprsSoundRulesTest {
 
     @Test
     public void ownBeaconForwardedByTrackerIsATransmission() {
-        ParsedPacket own = AprsParser.parseTnc2("EA5KGJ-5>APLRT1,WIDE1-1:!3859.00N/00151.00W>", 0L, 0);
-        assertTrue(AprsSoundRules.isOwnDirectBeacon(own, "EA5KGJ-5"));
-        ParsedPacket repeated = AprsParser.parseTnc2("EA5KGJ-5>APLRT1,EA5XX*:!3859.00N/00151.00W>", 0L, 0);
-        assertFalse(AprsSoundRules.isOwnDirectBeacon(repeated, "EA5KGJ-5"));
-        assertFalse(AprsSoundRules.isOwnDirectBeacon(own, "EA5KGJ-7"));
+        ParsedPacket own = AprsParser.parseTnc2("EA5XXX-5>APLRT1,WIDE1-1:!3859.00N/00151.00W>", 0L, 0);
+        assertTrue(AprsSoundRules.isOwnDirectBeacon(own, "EA5XXX-5"));
+        ParsedPacket repeated = AprsParser.parseTnc2("EA5XXX-5>APLRT1,EA5XX*:!3859.00N/00151.00W>", 0L, 0);
+        assertFalse(AprsSoundRules.isOwnDirectBeacon(repeated, "EA5XXX-5"));
+        assertFalse(AprsSoundRules.isOwnDirectBeacon(own, "EA5XXX-7"));
         assertFalse(AprsSoundRules.isOwnDirectBeacon(own, ""));
     }
 

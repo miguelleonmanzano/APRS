@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 /** Base de datos SQLite de nodos, historial de posiciones y paquetes recientes. */
 public class AprsDatabase extends SQLiteOpenHelper {
     public static final String DB_NAME = "aprs_nodes.db";
-    public static final int DB_VERSION = 2;
+    public static final int DB_VERSION = 3;
 
     public AprsDatabase(Context context) {
         super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
@@ -42,6 +42,19 @@ public class AprsDatabase extends SQLiteOpenHelper {
                 + "ts INTEGER NOT NULL, source TEXT, raw TEXT, type TEXT, origin TEXT,"
                 + "has_position INTEGER, lat REAL, lon REAL)");
         createMessages(db);
+        createIndexes(db);
+    }
+
+    /**
+     * Índices de las consultas que hace la app. Sin el de last_seen, listar los nodos o contarlos
+     * obliga a recorrer la tabla entera y ordenarla, que es justo lo que ocurre al refrescar el
+     * mapa y la lista de tráfico.
+     */
+    private void createIndexes(SQLiteDatabase db) {
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_nodes_last_seen ON nodes(last_seen)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_nodes_origin ON nodes(origin, last_seen)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_nodes_role ON nodes(role, has_position, last_position_time)");
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_packets_ts ON packets(ts)");
     }
 
     private void createMessages(SQLiteDatabase db) {
@@ -56,5 +69,15 @@ public class AprsDatabase extends SQLiteOpenHelper {
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) createMessages(db);
+        if (oldVersion < 3) createIndexes(db);
+    }
+
+    /**
+     * Instalar una versión anterior de la app no debe impedir que arranque: el esquema antiguo
+     * es compatible hacia atrás, así que basta con aceptar la base tal cual.
+     */
+    @Override
+    public void onDowngrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        // sin cambios: las versiones anteriores saben leer este esquema
     }
 }

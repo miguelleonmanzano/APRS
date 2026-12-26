@@ -24,6 +24,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 
 import es.aprsnavigator.app.aprs.AprsParser;
 import es.aprsnavigator.app.aprs.AprsSoundRules;
+import es.aprsnavigator.app.aprs.MessageFrame;
 import es.aprsnavigator.app.aprs.MessageRules;
 import es.aprsnavigator.app.aprs.OwnStationInference;
 import es.aprsnavigator.app.data.AppPrefs;
@@ -818,7 +819,10 @@ public class ConnectionController {
 
     public boolean canSendMessages() {
         Transport t = transport;
-        return t != null && snapshot.state == ConnectionSnapshot.State.CONNECTED && t.supportsChat();
+        if (t == null || snapshot.state != ConnectionSnapshot.State.CONNECTED) return false;
+        // Con mensajería propia del equipo, o transmitiendo la trama nosotros mismos, que es lo
+        // que permite chatear también con los trackers LoRa de firmware abierto.
+        return t.supportsChat() || (t.canSendRaw() && !getMessageCallsign().isEmpty());
     }
 
     /** Envía un mensaje escrito por el usuario. Debe llamarse desde el hilo principal. */
@@ -827,10 +831,70 @@ public class ConnectionController {
         String peer = to == null ? "" : to.trim().toUpperCase(Locale.ROOT);
         String clean = MessageRules.sanitize(text);
         if (!MessageRules.isValidCallsign(peer) || clean.isEmpty()) return false;
-        boolean ok = transport.sendChat(peer, clean);
-        log((ok ? "TX mensaje a " : "No se pudo enviar el mensaje a ") + peer);
-        if (ok) messages.addOutgoing(peer, clean, messageOrigin());
-        return ok;
+        Transport t = transport;
+        if (t.supportsChat()) {
+            boolean ok = t.sendChat(peer, clean);
+            log((ok ? "TX mensaje a " : "No se pudo enviar el mensaje a ") + peer);
+            if (ok) messages.addOutgoing(peer, clean, messageOrigin());
+            return ok;
+        }
+        return sendChatOurselves(t, peer, clean);
+    }
+
+    // ------------------------------------------------------------------
+    // Mensajería propia de la app (trackers sin orden de «mensaje»)
+    // ------------------------------------------------------------------
+
+    /** Número de mensaje, de 1 a 99, que se reinicia en cada arranque. */
+    private int nextChatId = (int) (System.currentTimeMillis() % 90) + 1;
+    /** Reintentos de un mensaje sin acuse, como hacen los firmwares de mensajería. */
+    private static final int CHAT_RETRIES = 3;
+    private static final long CHAT_RETRY_MS = 45_000L;
+
+    private boolean sendChatOurselves(Transport t, String peer, String clean) {
+        String own = getMessageCallsign();
+        String id = String.valueOf(nextChatId);
+        String frame = MessageFrame.build(own, peer, clean, id);
+        if (frame == null) return false;
+        boolean ok = t.sendRawFrame(frame);
+        log((ok ? "TX mensaje a " : "No se pudo enviar el mensaje a ") + peer + ": " + frame);
+        if (!ok) return false;
+        if (++nextChatId > 99) nextChatId = 1;
+        messages.addOutgoing(peer, clean, id, messageOrigin());
+        if (beepPlayer != null && AppPrefs.isSoundEnabled(context)) beepPlayer.playTxShort();
+        scheduleChatRetry(generation, peer, clean, id, frame, 1);
+        return true;
+    }
+
+    /**
+     * Repite la trama mientras siga sin acuse. En APRS se pierden paquetes con normalidad y los
+     * equipos con mensajería propia también reintentan; sin esto, un mensaje perdido se daba por
+     * enviado y nunca llegaba.
+     */
+    private void scheduleChatRetry(int gen, String peer, String text, String id, String frame, int attempt) {
+        if (attempt > CHAT_RETRIES) return;
+        main.postDelayed(() -> {
+            Transport t = transport;
+            if (gen != generation || t == null || snapshot.state != ConnectionSnapshot.State.CONNECTED) return;
+            if (!messages.isPending(peer, text, id)) return;   // ya hay acuse, rechazo o caducó
+            boolean ok = t.sendRawFrame(frame);
+            log((ok ? "TX mensaje (reintento " + attempt + ") a " : "Reintento fallido a ") + peer);
+            scheduleChatRetry(gen, peer, text, id, frame, attempt + 1);
+        }, CHAT_RETRY_MS);
+    }
+
+    /**
+     * Acusa un mensaje recibido cuando el equipo no lo hace por su cuenta. Sin este acuse el
+     * corresponsal ve «sin acuse» aunque su mensaje se haya leído.
+     */
+    private void ackIncomingIfNeeded(String from, String id) {
+        Transport t = transport;
+        if (t == null || t.supportsChat() || !t.canSendRaw()) return;
+        if (id == null || id.isEmpty()) return;             // sin número no hay acuse que mandar
+        String frame = MessageFrame.buildAck(getMessageCallsign(), from, id);
+        if (frame == null) return;
+        boolean ok = t.sendRawFrame(frame);
+        log((ok ? "TX acuse a " : "No se pudo acusar a ") + from + " {" + id + "}");
     }
 
     private String messageOrigin() {
@@ -860,9 +924,11 @@ public class ConnectionController {
     }
 
     private void receiveMessage(String from, String text, String id) {
-        if (messages.addIncoming(from, text, id, messageOrigin())) {
-            MessageNotifier.show(context, from, text);
-        }
+        boolean isNew = messages.addIncoming(from, text, id, messageOrigin());
+        // El acuse se manda también en las repeticiones: si el remitente insiste es porque no le
+        // ha llegado el anterior.
+        ackIncomingIfNeeded(from, id);
+        if (isNew) MessageNotifier.show(context, from, text);
     }
 
     /** Cancela las consultas pendientes (al salir de «Rastreo» o al perder la conexión). */

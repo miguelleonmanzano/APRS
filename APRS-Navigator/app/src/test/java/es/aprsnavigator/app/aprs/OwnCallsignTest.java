@@ -11,11 +11,11 @@ public class OwnCallsignTest {
 
     @Test
     public void readsCallsignFromDeviceNames() {
-        assertEquals("EA5KGJ-5", OwnCallsign.fromText("EA5KGJ-5"));
-        assertEquals("EA5KGJ-7", OwnCallsign.fromText("Tracker EA5KGJ-7 BLE"));
+        assertEquals("EA5XXX-5", OwnCallsign.fromText("EA5XXX-5"));
+        assertEquals("EA5XXX-7", OwnCallsign.fromText("Tracker EA5XXX-7 BLE"));
         assertEquals("EB5RCA-15", OwnCallsign.fromText("EB5RCA-15"));
         assertEquals("W1AW", OwnCallsign.fromText("TNC W1AW KISS"));
-        assertEquals("EA5KGJ", OwnCallsign.fromText("APRS - EA5KGJ"));
+        assertEquals("EA5XXX", OwnCallsign.fromText("APRS - EA5XXX"));
     }
 
     @Test
@@ -33,13 +33,32 @@ public class OwnCallsignTest {
 
     @Test
     public void rejectsImpossibleSsidAndLongTokens() {
-        assertNull("Un SSID de 3 digitos no es un indicativo", OwnCallsign.fromText("EA5KGJ-123"));
+        assertNull("Un SSID de 3 digitos no es un indicativo", OwnCallsign.fromText("EA5XXX-123"));
         assertNull("El indicativo no puede tener 10 caracteres", OwnCallsign.fromText("ABCDEFGHIJ-5"));
     }
 
     @Test
     public void keepsTheFirstCallsignWhenThereAreSeveral() {
-        assertEquals("EA5KGJ-5", OwnCallsign.fromText("EA5KGJ-5 / EA5HIR-10"));
+        assertEquals("EA5XXX-5", OwnCallsign.fromText("EA5XXX-5 / EA5HIR-10"));
+    }
+
+    /** Prefijos que empiezan por dígito: Croacia (9A1…), Reino Unido (2E0…), Italia (IZ…). */
+    @Test
+    public void acceptsCallsignsWithNumericPrefix() {
+        assertEquals("9A1ABC", OwnCallsign.fromText("Tracker 9A1ABC LoRa"));
+        assertEquals("2E0ABC-9", OwnCallsign.fromText("2E0ABC-9"));
+        assertEquals("EA5XXX-15", OwnCallsign.fromText("EA5XXX-15"));
+    }
+
+    /**
+     * El indicativo de fábrica de los firmwares libres no es el del usuario: tomarlo por propio
+     * hacía que la app transmitiera y se identificara como N0CALL.
+     */
+    @Test
+    public void ignoresFactoryPlaceholders() {
+        assertNull(OwnCallsign.fromText("N0CALL"));
+        assertNull(OwnCallsign.fromText("LoRa APRS N0CALL-9"));
+        assertNull(OwnCallsign.fromText("NOCALL-1"));
     }
 
     @Test

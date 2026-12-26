@@ -126,9 +126,23 @@ public class AprsStreamDecoder {
         textBuffer.write(b);
     }
 
+    /**
+     * Cierra la línea de texto pendiente aunque no haya llegado el salto de línea. En BLE cada
+     * notificación es un mensaje completo, así que los equipos que no terminan la trama con
+     * CR/LF (habitual en los firmwares LoRa) se quedarían si no con la trama a medias en el
+     * buffer y acabarían concatenando la siguiente.
+     */
+    public void flushPendingLine(long now, List<ParsedPacket> out) {
+        if (mode == Mode.TEXT && textBuffer.size() > 0) {
+            emitTextLine(now, out);
+        }
+    }
+
     private void emitTextLine(long now, List<ParsedPacket> out) {
         if (textBuffer.size() == 0) return;
-        String line = new String(textBuffer.toByteArray(), StandardCharsets.ISO_8859_1);
+        byte[] raw = textBuffer.toByteArray();
+        int start = loraPrefixLength(raw, raw.length);
+        String line = new String(raw, start, raw.length - start, StandardCharsets.ISO_8859_1);
         textBuffer.reset();
         String trimmed = line.trim();
         if (trimmed.isEmpty()) return;
@@ -142,11 +156,25 @@ public class AprsStreamDecoder {
         }
     }
 
+    /** Longitud del framing de radio de LoRa APRS («&lt;» 0xFF 0x01) al principio, o 0. */
+    private static int loraPrefixLength(byte[] data, int length) {
+        if (length > 3 && (data[0] & 0xFF) == 0x3C && (data[1] & 0xFF) == 0xFF
+                && (data[2] & 0xFF) == 0x01) {
+            return 3;
+        }
+        return 0;
+    }
+
     private void handleKiss(int b, long now, List<ParsedPacket> out) {
         if (b == FEND) {
             if (kissInFrame && kissBuffer.size() > 0) {
                 byte[] frame = kissBuffer.toByteArray();
                 String line = KissDecoder.decodeKissFrame(frame, frame.length);
+                if (line == null) {
+                    // Algunos equipos intercalan líneas TNC2 en texto entre las tramas KISS;
+                    // si no es AX.25 válido pero sí texto imprimible, se intenta como texto.
+                    line = asPlainText(frame);
+                }
                 if (line != null) {
                     ParsedPacket packet = AprsParser.parseTnc2(line, now, 0);
                     if (packet != null) out.add(packet);
@@ -182,5 +210,21 @@ public class AprsStreamDecoder {
             return;
         }
         kissBuffer.write(value);
+    }
+
+    /**
+     * Devuelve el contenido como línea TNC2 si la trama resultó no ser AX.25 pero es texto
+     * imprimible con la forma «ORIGEN&gt;DESTINO:información»; en caso contrario, null.
+     */
+    private static String asPlainText(byte[] frame) {
+        int start = loraPrefixLength(frame, frame.length);
+        for (int i = start; i < frame.length; i++) {
+            int c = frame[i] & 0xFF;
+            if (c != '\r' && c != '\n' && c != '\t' && (c < 32 || c > 126)) return null;
+        }
+        String text = new String(frame, start, frame.length - start, StandardCharsets.ISO_8859_1).trim();
+        int gt = text.indexOf('>');
+        int colon = text.indexOf(':');
+        return gt > 0 && colon > gt ? text : null;
     }
 }

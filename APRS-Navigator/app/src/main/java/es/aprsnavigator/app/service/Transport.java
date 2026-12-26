@@ -49,7 +49,11 @@ public interface Transport {
         return false;
     }
 
-    /** true si la fuente puede enviar mensajes de texto con acuse. */
+    /**
+     * true si el propio equipo tiene mensajería: construye la trama, la repite hasta recibir el
+     * acuse y acusa por su cuenta lo que recibe. Con el resto de trackers la app hace todo eso
+     * ella misma mandando tramas con {@link #sendRawFrame(String)}.
+     */
     default boolean supportsChat() {
         return false;
     }

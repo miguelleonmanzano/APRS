@@ -38,6 +38,15 @@ public class ParsedPacket {
     /** Paquete original cuando se desempaqueta un paquete de terceros. */
     public String thirdPartyVia = "";
     /**
+     * Nombre del objeto o ítem APRS (tramas «;» y «)») anunciado por la estación emisora.
+     * Vacío en los paquetes normales. El emisor sigue estando en {@link #source}.
+     */
+    public String objectName = "";
+    /** true si el objeto o ítem viene marcado como retirado (killed). */
+    public boolean objectKilled;
+    /** Alcance de radio anunciado en una posición comprimida, en kilómetros (0 si no lo trae). */
+    public double rangeKm;
+    /**
      * true si la trama fue transmitida por el propio tracker (evento «tx» del canal
      * NUS de Chirptenna), no recibida por su radio.
      */

@@ -2,7 +2,7 @@
 
 Aplicación Android **nativa y offline** para usar el teléfono como navegador con APRS. Se conecta a un tracker (Bluetooth LE, Bluetooth SPP) o a un digipeater/iGate de la red local, guarda las estaciones que oye y las dibuja sobre un mapa que no necesita internet.
 
-**[⬇ Descargar APRS Navigator 1.12.7 (APK)](https://github.com/miguelleonmanzano/APRS/releases/latest/download/APRS-Navigator-1.12.7.apk)** · Android 8.0 o superior
+**[⬇ Descargar APRS Navigator 1.12.8 (APK)](https://github.com/miguelleonmanzano/APRS/releases/latest/download/APRS-Navigator-1.12.8.apk)** · Android 8.0 o superior
 
 | Mapa | Navegar | Rastreo |
 |---|---|---|
@@ -83,7 +83,7 @@ Lista con búsqueda y filtros (Todos, Trackers, Digipeaters, Fijos). Por defecto
 
 Botón **Mensajes** del menú (y botón «Mensaje» en la ficha de cada estación): conversaciones guardadas en el teléfono, contador de no leídos y aviso en la barra de estado.
 
-- **Enviar** requiere un tracker Chirptenna por Bluetooth LE (orden `msg` del canal NUS). El tracker transmite, repite hasta recibir el acuse y acusa él mismo los mensajes que llegan.
+- **Enviar** necesita un equipo que pueda transmitir y que la app conozca el indicativo propio. Con un tracker Chirptenna se usa su orden `msg` (el tracker transmite, repite hasta el acuse y acusa él mismo lo que recibe); con cualquier otro tracker LoRa que admita transmisión (BLE-KISS, UART de texto o Bluetooth SPP) la app construye ella la trama, la repite mientras no haya acuse y acusa los mensajes que recibe.
 - **Recibir**: se guardan los mensajes dirigidos a nuestro indicativo que entregue cualquier fuente.
 - Hasta 67 caracteres ASCII (las tildes y la «ñ» se envían sin ellas).
 - Estados: enviando, recibido (acuse), rechazado, sin acuse, sin confirmar (se envió otro antes de llegar el acuse; el tracker solo sigue un envío).
@@ -100,7 +100,7 @@ Botón **Mensajes** del menú (y botón «Mensaje» en la ficha de cada estació
 
 ### Qué transmite
 
-La app solo transmite en dos casos: los mensajes que envíes tú y, mientras la pantalla **Rastreo** está abierta, por radio la consulta de posición **`?APRSP`** al destino (al entrar y cada 5 minutos), a través del canal NUS del tracker y con ruta `WIDE1-1`. No usa APRS-IS, cuentas ni servidores.
+La app transmite por radio, a través del tracker y con ruta `WIDE1-1`, en estos casos: los mensajes que envíes tú (y el acuse de los que recibas), una baliza de posición al conectar y, mientras la pantalla **Rastreo** está abierta, la consulta de posición **`?APRSP`** al destino (al entrar y cada 5 minutos). No usa APRS-IS para transmitir, ni cuentas ni servidores: si se configura una fuente TCP que resulte ser un servidor APRS-IS, la app entra en modo de solo escucha (`pass -1`).
 
 ### Mapas offline
 
@@ -113,13 +113,13 @@ La app solo transmite en dos casos: los mensajes que envíes tú y, mientras la 
 
 ## Instalación
 
-Descarga [`APRS-Navigator-1.12.7.apk`](https://github.com/miguelleonmanzano/APRS/releases/latest/download/APRS-Navigator-1.12.7.apk) y ábrelo en el teléfono (permitiendo instalar apps desconocidas), o usa:
+Descarga [`APRS-Navigator-1.12.8.apk`](https://github.com/miguelleonmanzano/APRS/releases/latest/download/APRS-Navigator-1.12.8.apk) y ábrelo en el teléfono (permitiendo instalar apps desconocidas), o usa:
 
 ```bash
-adb install -r APRS-Navigator-1.12.7.apk
+adb install -r APRS-Navigator-1.12.8.apk
 ```
 
-SHA-256: `c89ea46b4ed83613e633b5ca8c37c541d209bb50c6b566cd51d55f7b0a9d7c0b`
+SHA-256: `c3efbb24c608484e49c4f1e31844f9ced527ebd5b7d95e23f9f9b1c79f932f9e`
 
 Es una compilación *debug*, firmada con la clave de depuración de Android.
 
@@ -153,4 +153,8 @@ app/src/main/java/es/aprsnavigator/app/
 
 ## Licencia
 
-Código bajo licencia [MIT](LICENSE). La cartografía incluida (`albacete.mbtiles`) y las capturas de mapa son © Instituto Geográfico Nacional de España (CC BY 4.0) y no quedan cubiertas por la licencia MIT. osmdroid se distribuye bajo Apache 2.0.
+Copyright © 2026 Miguel León (miguelleonmanzano). **Todos los derechos reservados.**
+
+Este software **no es de uso libre**: cualquier uso del código, la documentación o la aplicación requiere el **permiso expreso, previo y por escrito** del titular, y el uso comercial queda expresamente prohibido. La APK se publica para que el autor la instale en sus propios equipos y para quien tenga ese permiso; descargarla no concede ningún derecho de uso, copia, modificación ni distribución. Condiciones completas en [LICENSE](LICENSE); para pedir permiso, [github.com/miguelleonmanzano](https://github.com/miguelleonmanzano).
+
+Esto no afecta a los componentes de terceros, que conservan la suya: la cartografía incluida (`albacete.mbtiles`) y las capturas de mapa son © Instituto Geográfico Nacional de España (CC BY 4.0) y osmdroid se distribuye bajo Apache 2.0.

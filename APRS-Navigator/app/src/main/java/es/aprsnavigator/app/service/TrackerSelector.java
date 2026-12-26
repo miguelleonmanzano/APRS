@@ -18,8 +18,10 @@ public final class TrackerSelector {
     public static final String UUID_NUS_SERVICE = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
     public static final String UUID_HM10_SERVICE = "0000ffe0-0000-1000-8000-00805f9b34fb";
 
+    // Nombres con los que se anuncian los trackers e iGates LoRa más habituales.
     private static final String[] NAME_HINTS = {
-            "chirptenna", "aprs", "loraprs", "lora tracker", "lora tnc", "aprs tracker"
+            "chirptenna", "aprs", "loraprs", "lora tracker", "lora tnc", "aprs tracker",
+            "lora", "tracker", "igate", "t-beam", "tbeam", "heltec", "ttgo", "lilygo", "rak"
     };
     private static final int SCORE_SAVED = 10000;
     private static final int SCORE_KISS = 4000;

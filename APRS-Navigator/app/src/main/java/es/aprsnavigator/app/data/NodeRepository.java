@@ -31,10 +31,17 @@ public class NodeRepository {
     }
 
     private static final long DEDUPE_WINDOW_MS = 8000L;
-    private static final double MOVE_THRESHOLD_KM = 0.02; // 20 m
+    /**
+     * Movimiento mínimo para considerar que la estación se ha desplazado de verdad. El error
+     * típico de estos receptores GPS es de 15 a 30 m, así que con un umbral menor una estación
+     * fija «se movía» sola y acababa clasificada como tracker.
+     */
+    private static final double MOVE_THRESHOLD_KM = 0.15; // 150 m
     private static final double TRACK_POINT_KM = 0.01;   // 10 m
     private static final int MAX_HISTORY_PER_NODE = 1000;
     private static final int MAX_PACKET_LOG = 400;
+    /** Lo que se conserva en disco, muy por encima de la ventana de visualización pero finito. */
+    private static final long RETENTION_MS = 7L * 24 * 3_600_000L;
 
     private final AprsDatabase helper;
     private final SQLiteDatabase db;
@@ -99,8 +106,11 @@ public class NodeRepository {
      * Registra un paquete decodificado. Devuelve true si se almacenó (false si era duplicado o inválido).
      */
     public synchronized boolean record(ParsedPacket packet, long now, String origin) {
-        if (packet == null || !AprsParser.isValidCallsign(packet.source)) return false;
-        String source = packet.source;
+        if (packet == null) return false;
+        // Un objeto o ítem APRS (un repetidor anunciado por un iGate, por ejemplo) es una
+        // estación propia: se guarda con el nombre del objeto, no con el del que lo anuncia.
+        String source = nodeKey(packet);
+        if (source == null) return false;
         String safeOrigin = "demo".equals(origin) ? "demo" : "live";
 
         String fingerprint = source + "|" + packet.info;
@@ -128,20 +138,28 @@ public class NodeRepository {
             node.packetCount += 1;
             node.lastPath = AprsParser.formatPath(packet.path);
 
-            if (packet.hasPosition && GeoUtils.isValidPosition(packet.lat, packet.lon)) {
+            if (packet.hasPosition && GeoUtils.isUsablePosition(packet.lat, packet.lon)) {
                 boolean hadPosition = node.hasPosition;
                 double oldLat = node.lat;
                 double oldLon = node.lon;
                 double movedKm = hadPosition ? GeoUtils.haversineKm(oldLat, oldLon, packet.lat, packet.lon) : Double.MAX_VALUE;
                 boolean moved = hadPosition && movedKm > MOVE_THRESHOLD_KM;
-                node.role = NodeClassifier.classifyPosition(packet, hadPosition ? node.role : null, moved);
+                // El rol aprendido antes (por ejemplo DIGI al verlo en una ruta) se conserva como
+                // pista aunque todavía no tuviera posición propia.
+                NodeRole previousRole = node.role == null || node.role == NodeRole.UNKNOWN ? null : node.role;
+                node.role = NodeClassifier.classifyPosition(packet, previousRole, moved);
                 node.lat = packet.lat;
                 node.lon = packet.lon;
                 node.hasPosition = true;
                 node.lastPositionTime = now;
                 node.symbolTable = nullToEmpty(packet.symbolTable);
                 node.symbolCode = nullToEmpty(packet.symbolCode);
-                node.comment = packet.comment == null ? "" : packet.comment;
+                // Una baliza sin comentario no debe borrar la descripción aprendida antes.
+                if (packet.comment != null && !packet.comment.isEmpty()) {
+                    node.comment = packet.comment;
+                } else if (node.comment == null) {
+                    node.comment = "";
+                }
                 node.speedKnots = packet.speedKnots;
                 node.course = packet.course;
                 node.altitudeMeters = packet.altitudeMeters;
@@ -200,13 +218,22 @@ public class NodeRepository {
         return stored;
     }
 
+    /** Clave con la que se guarda el paquete: el nombre del objeto o ítem, o el indicativo. */
+    private static String nodeKey(ParsedPacket packet) {
+        String objectName = packet.objectName == null ? "" : packet.objectName.trim();
+        if (!objectName.isEmpty()) {
+            return objectName.matches("^[A-Z0-9][A-Z0-9/_.-]{0,8}$") ? objectName : null;
+        }
+        return AprsParser.isValidCallsign(packet.source) ? packet.source : null;
+    }
+
     /**
      * Posición que el GPS del tracker tiene en memoria (NMEA o evento de estado), aunque la estación
-     * no la haya transmitido. Actualiza solo las coordenadas: no cuenta como trama recibida ni
-     * toca el símbolo, el comentario ni la hora de la última trama.
+     * no la haya transmitido. Actualiza las coordenadas y la hora de la última noticia, pero no
+     * cuenta como trama recibida ni toca el símbolo ni el comentario.
      */
     public synchronized void recordTrackerPosition(String callsign, double lat, double lon, long now, String origin) {
-        if (!AprsParser.isValidCallsign(callsign) || !GeoUtils.isValidPosition(lat, lon)) return;
+        if (!AprsParser.isValidCallsign(callsign) || !GeoUtils.isUsablePosition(lat, lon)) return;
         db.beginTransaction();
         try {
             AprsNode node = queryNode(callsign);
@@ -227,6 +254,9 @@ public class NodeRepository {
             node.lon = lon;
             node.hasPosition = true;
             node.lastPositionTime = now;
+            // Sin esto, un tracker cuyas balizas no vuelven por el enlace se quedaba con la hora
+            // congelada y desaparecía del mapa y de la lista al pasar la ventana de antigüedad.
+            node.lastSeen = Math.max(node.lastSeen, now);
             writeNode(node);
             if (!hadPosition || movedKm >= TRACK_POINT_KM || now - previousPositionTime >= 600_000L) {
                 insertPosition(node);
@@ -396,6 +426,30 @@ public class NodeRepository {
         }
         recentFingerprints.clear();
         notifyChanged();
+    }
+
+    /**
+     * Borra del disco los nodos, posiciones y tramas más antiguos que la retención. La ventana de
+     * visualización solo filtra las consultas: sin esta purga, la base crece sin tope y acaba
+     * llena de estaciones que ya nadie puede consultar.
+     *
+     * <p>Debe llamarse desde un hilo de fondo: recorre tablas grandes.
+     */
+    public synchronized int purgeOlderThan(long now) {
+        long limit = now - RETENTION_MS;
+        int removed;
+        db.beginTransaction();
+        try {
+            removed = db.delete("nodes", "last_seen < ?", new String[]{String.valueOf(limit)});
+            db.delete("positions", "ts < ? OR callsign NOT IN (SELECT callsign FROM nodes)",
+                    new String[]{String.valueOf(limit)});
+            db.delete("packets", "ts < ?", new String[]{String.valueOf(limit)});
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
+        if (removed > 0) notifyChanged();
+        return removed;
     }
 
     public synchronized int deleteDemoNodes() {

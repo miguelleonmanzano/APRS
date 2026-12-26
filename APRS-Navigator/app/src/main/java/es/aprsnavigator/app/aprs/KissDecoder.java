@@ -19,9 +19,30 @@ public final class KissDecoder {
      */
     public static String decodeKissFrame(byte[] frame, int length) {
         if (length < 2) return null;
+        // Payload de radio LoRa APRS metido tal cual en KISS: «<» 0xFF 0x01 + línea TNC2 en
+        // texto. Puede llegar con el byte de comando KISS delante o sin él.
+        int lora = loraPayloadStart(frame, length);
+        if (lora > 0) {
+            String text = new String(frame, lora, length - lora, StandardCharsets.ISO_8859_1).trim();
+            return text.isEmpty() ? null : text;
+        }
         int command = frame[0] & 0xFF;
         if ((command & 0x0F) != 0) return null; // solo tramas de datos del puerto 0
         return decodeAx25(frame, 1, length);
+    }
+
+    /**
+     * Devuelve el índice donde empieza la línea TNC2 si la trama lleva el framing de radio de
+     * LoRa APRS («&lt;» 0xFF 0x01), o 0 si no lo lleva.
+     */
+    static int loraPayloadStart(byte[] frame, int length) {
+        for (int start = 0; start <= 1; start++) {
+            if (length > start + 4 && (frame[start] & 0xFF) == 0x3C
+                    && (frame[start + 1] & 0xFF) == 0xFF && (frame[start + 2] & 0xFF) == 0x01) {
+                return start + 3;
+            }
+        }
+        return 0;
     }
 
     static String decodeAx25(byte[] frame, int offset, int length) {
@@ -37,20 +58,19 @@ public final class KissDecoder {
         if (!AprsParser.isValidCallsign(source.text)) return null;
 
         List<String> hops = new ArrayList<>();
-        boolean moreAddresses = hasMoreAddresses(frame, pos - 7);
+        // El bit de extensión del byte SSID indica si detrás viene otra dirección. Se recorre
+        // la ruta entera: el bit H solo marca qué repetidores ya procesaron la trama, así que
+        // romper ahí perdería los saltos siguientes (WIDE1*,WIDE2-1 se quedaría en WIDE1*).
+        boolean moreAddresses = hasMoreAddresses(frame, pos - 7, length);
         int safety = 0;
         while (moreAddresses && safety++ < 8 && length - pos >= 7) {
             Address hop = readAddress(frame, pos, length);
             if (hop == null) break;
-            boolean hasMore = hasMoreAddresses(frame, pos);
+            boolean hasMore = hasMoreAddresses(frame, pos, length);
             pos += 7;
             if (hop.text.isEmpty()) break;
             hops.add(hop.text + (hop.repeated ? "*" : ""));
             moreAddresses = hasMore;
-            if (hop.repeated) {
-                // En AX.25 el bit H marca el último repetidor que procesó la trama.
-                break;
-            }
         }
         if (length - pos < 2) return null;
         int control = frame[pos] & 0xFF;
@@ -73,8 +93,9 @@ public final class KissDecoder {
         return out.toString();
     }
 
-    private static boolean hasMoreAddresses(byte[] frame, int ssidPos) {
-        return ssidPos + 6 < frame.length && (frame[ssidPos + 6] & 0x80) == 0;
+    private static boolean hasMoreAddresses(byte[] frame, int ssidPos, int length) {
+        int limit = Math.min(length, frame.length);
+        return ssidPos + 6 < limit && (frame[ssidPos + 6] & 0x01) == 0;
     }
 
     private static Address readAddress(byte[] frame, int pos, int length) {

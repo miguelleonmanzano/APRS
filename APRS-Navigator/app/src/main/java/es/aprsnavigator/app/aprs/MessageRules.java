@@ -9,14 +9,21 @@ import java.util.regex.Pattern;
 public final class MessageRules {
     public static final int MAX_TEXT = 67;
 
+    // La especificación APRS escribe «ack» y «rej» en minúsculas. Sin distinguir mayúsculas,
+    // palabras corrientes como «rejected» o «ackok» se tomaban por acuses y cerraban un
+    // mensaje que nunca se había enviado.
     private static final Pattern ACK = Pattern.compile(
-            "^(ack|rej)([A-Za-z0-9]{1,5})(\\}[A-Za-z0-9]{0,5})?$", Pattern.CASE_INSENSITIVE);
+            "^(ack|rej)([A-Za-z0-9]{1,5})(\\}[A-Za-z0-9]{0,5})?$");
     private static final Pattern INCOMING_LOG =
             Pattern.compile("^(?:Mensaje de|Message from) ([A-Za-z0-9-]{1,9}): (.+)$");
     private static final Pattern NO_ACK_LOG =
             Pattern.compile("^(?:Sin acuse de|No ack from) ([A-Za-z0-9-]{1,9}) \\{([A-Za-z0-9]{1,5})\\}");
     private static final Pattern LOG_ID = Pattern.compile("\\{([A-Za-z0-9]{1,5})\\}\\s*$");
-    private static final Pattern CALLSIGN = Pattern.compile("^[A-Z0-9]{3,6}(-[A-Z0-9]{1,2})?$");
+    // Indicativo con el que se puede abrir una conversación. Se admiten bases de hasta 7
+    // caracteres (SV2ABCD, LZ1ABCD…) y SSID de 0 a 15, para no dejar fuera a estaciones
+    // legítimas que sí aparecen en el mapa.
+    private static final Pattern CALLSIGN =
+            Pattern.compile("^[A-Z0-9]{3,7}(-([0-9]|1[0-5]))?$");
 
     private MessageRules() {
     }

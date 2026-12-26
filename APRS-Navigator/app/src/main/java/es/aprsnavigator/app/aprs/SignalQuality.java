@@ -2,7 +2,8 @@ package es.aprsnavigator.app.aprs;
 
 /** Valora la calidad de una recepción LoRa a partir de su SNR (dB) y RSSI (dBm). Sin dependencias de Android. */
 public final class SignalQuality {
-    public enum Level { GOOD, FAIR, POOR }
+    /** UNKNOWN es «contestó, pero el equipo no informa de la calidad»: no es ni buena ni mala. */
+    public enum Level { UNKNOWN, GOOD, FAIR, POOR }
 
     /** SNR a partir del cual la señal es buena y por debajo del cual es mala (dB). */
     static final double SNR_GOOD = 5.0;
@@ -15,11 +16,12 @@ public final class SignalQuality {
     }
 
     /**
-     * Devuelve el peor de los dos niveles conocidos; si no se conoce ninguno, GOOD
-     * (la estación sí ha contestado, solo falta el dato de calidad).
+     * Devuelve el peor de los dos niveles conocidos, o UNKNOWN si no se conoce ninguno: una
+     * estación oída a través de un digipeater no trae RSSI ni SNR propios y no se puede
+     * presentar como señal buena.
      */
     public static Level rate(double snrDb, double rssiDbm) {
-        Level level = Level.GOOD;
+        Level level = Level.UNKNOWN;
         if (!Double.isNaN(snrDb)) level = worst(level, snrDb >= SNR_GOOD ? Level.GOOD
                 : snrDb >= SNR_POOR ? Level.FAIR : Level.POOR);
         if (!Double.isNaN(rssiDbm)) level = worst(level, rssiDbm >= RSSI_GOOD ? Level.GOOD

@@ -19,8 +19,13 @@ public final class AprsParser {
     // (por ejemplo, indicativos de demostración o pasarelas con nombres largos).
     private static final Pattern CALLSIGN = Pattern.compile("^[A-Z0-9]{1,9}(-[0-9]{1,2})?$");
     private static final Pattern GENERIC_PATH = Pattern.compile(
-            "^(WIDE[0-9](-[0-9])?|RELAY|TRACE|GATE|GATEWAY|TCPIP\\*?|TCPXX\\*?|RFONLY|NOGATE|NOCALL)$");
-    private static final Pattern CSE_SPD = Pattern.compile("^([0-9]{3})/([0-9]{3})(?:\\s+|$)");
+            "^(WIDE[0-9](-[0-9])?|RELAY|TRACE|TRACE[0-9](-[0-9])?|GATE|GATEWAY|TCPIP\\*?|TCPXX\\*?"
+                    + "|RFONLY|NOGATE|NOCALL|Q[A-Z]{2})$");
+    // Extensión de datos APRS «CSE/SPD» (rumbo/velocidad), que va justo detrás del símbolo y
+    // puede ir pegada a la altitud «/A=» o al resto del comentario, sin espacio en medio.
+    private static final Pattern CSE_SPD = Pattern.compile("^([0-9]{3})/([0-9]{3})");
+    // Extensiones que ocupan el sitio de CSE/SPD: potencia-altura-ganancia, alcance y DF.
+    private static final Pattern PHG_RNG_DFS = Pattern.compile("^(PHG[0-9]{4}[0-9A-Z]?|RNG[0-9]{4}|DFS[0-9]{4})");
     private static final Pattern ALTITUDE = Pattern.compile("/A=(\\d{6})");
     private static final double B91_LAT = 380926.0;
     private static final double B91_LON = 190463.0;
@@ -63,12 +68,19 @@ public final class AprsParser {
         if (arrow <= 0 || arrow >= header.length() - 1) return null;
 
         String source = header.substring(0, arrow).trim().toUpperCase(Locale.ROOT);
-        if (!isValidCallsign(source)) return null;
+        if (!isValidCallsign(source)) {
+            // Algunos equipos entregan el payload de radio con basura delante (por ejemplo el
+            // framing de LoRa APRS «<» 0xFF 0x01, del que sobrevive el 0xFF al limpiar la línea).
+            // Se recorta lo que no puede formar parte de un indicativo antes de descartar la trama.
+            source = trimLeadingJunk(source);
+            if (source == null) return null;
+        }
 
         String[] parts = header.substring(arrow + 1).split(",");
         if (parts.length == 0) return null;
         String destination = parts[0].trim().toUpperCase(Locale.ROOT);
-        if (!destination.matches("^[A-Z0-9]{1,9}$")) return null;
+        // El destino puede llevar SSID (por ejemplo en algunas tramas Mic-E y de AX.25 puro).
+        if (!destination.matches("^[A-Z0-9]{1,9}(-[0-9]{1,2})?$")) return null;
 
         ParsedPacket packet = new ParsedPacket();
         packet.source = source;
@@ -130,6 +142,29 @@ public final class AprsParser {
                 packet.type = ParsedPacket.Type.MESSAGE;
                 parseMessage(info, packet);
                 break;
+            case ';':
+                parseObject(info, packet);
+                break;
+            case ')':
+                parseItem(info, packet);
+                break;
+            case '\'':
+            case '`':
+                // Mic-E: la posición va repartida entre el destino y el campo de información.
+                if (!MicE.parse(destination, info, packet)) {
+                    packet.type = ParsedPacket.Type.OTHER;
+                    packet.comment = printable(info);
+                }
+                break;
+            case '$':
+                // Algunos equipos envían la sentencia NMEA tal cual como campo de información.
+                parseNmeaInfo(info, packet);
+                break;
+            case '_':
+                // Informe meteorológico sin posición.
+                packet.type = ParsedPacket.Type.OTHER;
+                packet.comment = printable(info.substring(1));
+                break;
             default:
                 packet.type = ParsedPacket.Type.OTHER;
                 packet.comment = printable(info);
@@ -139,6 +174,79 @@ public final class AprsParser {
             packet.comment = printable(info);
         }
         return packet;
+    }
+
+    /**
+     * Objeto APRS: {@code ;NOMBRE   *DDHHMMz} seguido de la posición. Lo anuncia una estación
+     * (por ejemplo un iGate que publica un repetidor), así que el nombre del objeto se guarda
+     * aparte y {@link ParsedPacket#source} sigue siendo quien lo transmite.
+     */
+    private static void parseObject(String info, ParsedPacket packet) {
+        if (info.length() < 19) {
+            packet.type = ParsedPacket.Type.OTHER;
+            packet.comment = printable(info);
+            return;
+        }
+        String name = info.substring(1, 10).trim();
+        char state = info.charAt(10);
+        if (name.isEmpty() || (state != '*' && state != '_')) {
+            packet.type = ParsedPacket.Type.OTHER;
+            packet.comment = printable(info);
+            return;
+        }
+        packet.objectName = name.toUpperCase(Locale.ROOT);
+        packet.objectKilled = state == '_';
+        // Tras el nombre y el estado van 7 caracteres de marca de tiempo.
+        parsePosition(info.substring(18), packet);
+        if (packet.type != ParsedPacket.Type.POSITION) {
+            packet.comment = printable(info.substring(18));
+        }
+    }
+
+    /**
+     * Ítem APRS: {@code )NOMBRE!} seguido de la posición, sin marca de tiempo. El nombre tiene
+     * entre 3 y 9 caracteres y termina en «!» (activo) o «_» (retirado).
+     */
+    private static void parseItem(String info, ParsedPacket packet) {
+        int end = -1;
+        for (int i = 4; i < info.length() && i <= 10; i++) {
+            char c = info.charAt(i);
+            if (c == '!' || c == '_') {
+                end = i;
+                break;
+            }
+        }
+        if (end < 0) {
+            packet.type = ParsedPacket.Type.OTHER;
+            packet.comment = printable(info);
+            return;
+        }
+        packet.objectName = info.substring(1, end).trim().toUpperCase(Locale.ROOT);
+        packet.objectKilled = info.charAt(end) == '_';
+        parsePosition(info.substring(end + 1), packet);
+        if (packet.type != ParsedPacket.Type.POSITION) {
+            packet.comment = printable(info.substring(end + 1));
+        }
+    }
+
+    /** Sentencia NMEA entregada como campo de información de una trama APRS. */
+    private static void parseNmeaInfo(String info, ParsedPacket packet) {
+        ParsedPacket nmea = parseNmea(info, 0L);
+        if (nmea == null || !nmea.hasPosition) {
+            packet.type = ParsedPacket.Type.OTHER;
+            packet.comment = printable(info);
+            return;
+        }
+        packet.hasPosition = true;
+        packet.lat = nmea.lat;
+        packet.lon = nmea.lon;
+        packet.symbolTable = nmea.symbolTable;
+        packet.symbolCode = nmea.symbolCode;
+        packet.speedKnots = nmea.speedKnots;
+        packet.course = nmea.course;
+        packet.altitudeMeters = nmea.altitudeMeters;
+        packet.comment = nmea.comment;
+        packet.type = ParsedPacket.Type.POSITION;
     }
 
     private static void parseMessage(String info, ParsedPacket packet) {
@@ -283,34 +391,50 @@ public final class AprsParser {
         double lon = lonVal / B91_LON - 180.0;
         if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) return false;
 
-        String cs = "";
         String comment = "";
-        if (body.length() >= 13) {
-            cs = body.substring(10, 13);
-            comment = body.substring(13);
-        }
         packet.hasPosition = true;
         packet.lat = round6(lat);
         packet.lon = round6(lon);
         packet.symbolTable = String.valueOf(body.charAt(0));
         packet.symbolCode = String.valueOf(body.charAt(9));
 
-        if (cs.length() == 3 && cs.charAt(0) >= 33 && cs.charAt(1) >= 33 && cs.charAt(2) >= 33
-                && cs.charAt(1) <= 123 && cs.charAt(2) <= 123) {
-            int c0 = cs.charAt(0) - 33;
-            int c1 = cs.charAt(1) - 33;
-            int c2 = cs.charAt(2) - 33;
-            double course = c0 * 4.0;
-            double speed = (c1 * 91 + c2) / 10.0;
-            if (course >= 0 && course <= 360 && c0 > 0) {
-                packet.course = course;
-            }
-            if (speed > 0 && speed < 1000) {
-                packet.speedKnots = speed;
-            }
+        if (body.length() >= 13) {
+            // Dos bytes «cs» y un tercero «T» que indica cómo hay que interpretarlos.
+            applyCompressedCs(packet, body.charAt(10), body.charAt(11), body.charAt(12));
+            comment = body.substring(13);
         }
         applyExtensions(packet, comment);
         return true;
+    }
+
+    /**
+     * Interpreta los dos bytes «cs» de una posición comprimida según el byte de tipo T:
+     * rumbo y velocidad, alcance de radio, o altitud. La velocidad va codificada como
+     * {@code 1,08^s - 1} nudos y la altitud como {@code 1,002^(c*91+s)} pies.
+     */
+    static void applyCompressedCs(ParsedPacket packet, char c, char s, char t) {
+        if (c == ' ') return;                       // el equipo no envía datos de movimiento
+        int cv = c - 33;
+        int sv = s - 33;
+        if (cv < 0 || sv < 0 || sv > 90) return;
+        if (c == '{') {                             // alcance de radio precalculado, en millas
+            double miles = 2.0 * Math.pow(1.08, sv);
+            if (miles > 0 && miles < 10000) packet.rangeKm = Math.round(miles * 1.609344 * 10.0) / 10.0;
+            return;
+        }
+        int type = (t - 33) & 0x18;
+        if (type == 0x10) {                         // los bits de origen NMEA indican altitud
+            double feet = Math.pow(1.002, cv * 91 + sv);
+            if (feet > 0 && feet < 200000) {
+                packet.altitudeMeters = Math.round(feet * 0.3048 * 10.0) / 10.0;
+            }
+            return;
+        }
+        if (cv > 90) return;
+        double course = cv * 4.0;
+        double speed = Math.pow(1.08, sv) - 1.0;
+        if (cv > 0 && course <= 360.0) packet.course = course;
+        if (speed >= 0.5 && speed < 1000) packet.speedKnots = Math.round(speed * 10.0) / 10.0;
     }
 
     /**
@@ -318,19 +442,37 @@ public final class AprsParser {
      * La velocidad APRS se expresa en nudos y la altitud en pies.
      */
     static void applyExtensions(ParsedPacket packet, String rawComment) {
-        String comment = rawComment == null ? "" : rawComment.trim();
-        Matcher cs = CSE_SPD.matcher(comment);
-        if (cs.find()) {
+        String comment = rawComment == null ? "" : rawComment;
+        // En una estación meteorológica (símbolo «_») los tres dígitos iniciales son la
+        // dirección y la velocidad del viento, no el rumbo y la velocidad de la estación.
+        boolean weather = "_".equals(packet.symbolCode);
+        Matcher cs = weather ? null : CSE_SPD.matcher(comment);
+        if (cs != null && cs.find()) {
             try {
                 int course = Integer.parseInt(cs.group(1));
                 int speed = Integer.parseInt(cs.group(2));
-                if (course >= 0 && course <= 360) packet.course = (double) course;
+                // 000 significa «desconocido»; 360 es el norte.
+                if (course > 0 && course <= 360) packet.course = (double) course;
                 if (speed > 0 && speed < 1000) packet.speedKnots = (double) speed;
             } catch (NumberFormatException ignored) {
                 // se deja el comentario tal cual
             }
-            comment = comment.substring(cs.end()).trim();
+            comment = comment.substring(cs.end());
+        } else {
+            Matcher phg = PHG_RNG_DFS.matcher(comment);
+            if (phg.find()) {
+                if (comment.startsWith("RNG")) {
+                    try {
+                        int miles = Integer.parseInt(comment.substring(3, 7));
+                        if (miles > 0) packet.rangeKm = Math.round(miles * 1.609344 * 10.0) / 10.0;
+                    } catch (NumberFormatException ignored) {
+                        // sin alcance
+                    }
+                }
+                comment = comment.substring(phg.end());
+            }
         }
+        comment = comment.trim();
         Matcher alt = ALTITUDE.matcher(comment);
         if (alt.find()) {
             try {
@@ -423,6 +565,22 @@ public final class AprsParser {
                 packet.type = ParsedPacket.Type.POSITION;
                 return packet;
             }
+            // GLL: solo posición y validez, pero la especificación APRS la admite igual que las
+            // anteriores y algún firmware la usa por ser la sentencia más corta.
+            if (type.endsWith("GLL")) {
+                if (f.length < 7 || !"A".equalsIgnoreCase(f[6].trim())) return null;
+                double lat = nmeaCoord(f[1], f[2], true);
+                double lon = nmeaCoord(f[3], f[4], false);
+                if (!GeoUtils.isValidPosition(lat, lon)) return null;
+                packet.hasPosition = true;
+                packet.lat = round6(lat);
+                packet.lon = round6(lon);
+                packet.symbolTable = "/";
+                packet.symbolCode = ">";
+                packet.comment = "GPS NMEA (GLL)";
+                packet.type = ParsedPacket.Type.POSITION;
+                return packet;
+            }
         } catch (NumberFormatException ex) {
             return null;
         }
@@ -442,6 +600,27 @@ public final class AprsParser {
 
     public static boolean isValidCallsign(String callsign) {
         return callsign != null && CALLSIGN.matcher(callsign).matches();
+    }
+
+    /**
+     * Recorta los caracteres iniciales que no pueden formar parte de un indicativo y devuelve
+     * el indicativo resultante, o null si aun así no hay ninguno válido. Sirve para las tramas
+     * que llegan con el framing de radio delante (LoRa APRS antepone «&lt;» 0xFF 0x01).
+     */
+    static String trimLeadingJunk(String source) {
+        if (source == null || source.isEmpty()) return null;
+        int start = -1;
+        for (int i = source.length() - 1; i >= 0; i--) {
+            char c = source.charAt(i);
+            boolean valid = (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-';
+            if (!valid) {
+                start = i + 1;
+                break;
+            }
+        }
+        if (start <= 0 || start >= source.length()) return null;
+        String candidate = source.substring(start);
+        return isValidCallsign(candidate) ? candidate : null;
     }
 
     private static boolean isDigit(char c) {

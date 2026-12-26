@@ -44,6 +44,31 @@ public class NmeaGpsParserTest {
         assertFalse(searching.hasPosition());
     }
 
+    /**
+     * Los receptores de estos trackers son multiconstelación y envían una GSA por constelación;
+     * las vacías llegan con modo 1. Antes, una GSA vacía detrás de una buena anulaba la fijación.
+     */
+    @Test
+    public void emptyConstellationDoesNotCancelTheFix() {
+        NmeaGpsParser parser = new NmeaGpsParser();
+        parser.feed("$GPGSA,A,3,01,02,03,04,05,,,,,,,,2.1,1.1,1.8", 1000L);
+        TrackerGpsStatus afterEmpty = parser.feed("$GLGSA,A,1,,,,,,,,,,,,,99.9,99.9,99.9", 2000L);
+        assertTrue(afterEmpty == null || afterEmpty.fix);
+        TrackerGpsStatus gga = parser.feed(
+                "$GPGGA,120001.00,3859.00,N,00151.00,W,1,07,1.0,700,M,,M,,", 60_000L);
+        assertTrue(gga.fix);
+    }
+
+    /** Los satélites en uso son los de todas las constelaciones juntas, no los de la última. */
+    @Test
+    public void satellitesFromEveryConstellationAreAddedUp() {
+        NmeaGpsParser parser = new NmeaGpsParser();
+        parser.feed("$GPGSA,A,3,01,02,03,04,,,,,,,,,2.1,1.1,1.8", 1000L);
+        TrackerGpsStatus status = parser.feed("$GLGSA,A,3,65,66,67,,,,,,,,,,2.1,1.1,1.8", 60_000L);
+        assertTrue(status.fix);
+        assertEquals(7, status.sats);
+    }
+
     @Test
     public void nmeaSplitInChunksBetweenKissFramesReachesTheListener() {
         List<String> lines = new ArrayList<>();

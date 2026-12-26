@@ -27,8 +27,19 @@ public class SignalQualityTest {
         assertEquals(SignalQuality.Level.FAIR, SignalQuality.rate(10, -110));
     }
 
+    /**
+     * Una estación oída a través de un digipeater no trae SNR ni RSSI propios: la calidad es
+     * desconocida, no buena. Antes se pintaba en verde como si el enlace fuera excelente.
+     */
     @Test
-    public void sinDatosEsBuena() {
-        assertEquals(SignalQuality.Level.GOOD, SignalQuality.rate(NA, NA));
+    public void sinDatosLaCalidadEsDesconocida() {
+        assertEquals(SignalQuality.Level.UNKNOWN, SignalQuality.rate(NA, NA));
+    }
+
+    /** Un dato conocido siempre manda sobre el desconocido. */
+    @Test
+    public void unSoloDatoConocidoDecide() {
+        assertEquals(SignalQuality.Level.GOOD, SignalQuality.rate(20, NA));
+        assertEquals(SignalQuality.Level.POOR, SignalQuality.rate(NA, -130));
     }
 }

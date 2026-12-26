@@ -19,12 +19,21 @@ public class MessageRepository {
 
     /** El firmware reintenta unos 7,5 minutos; pasado este plazo ya no habrá acuse. */
     private static final long PENDING_MS = 10 * 60 * 1000L;
-    /** Una repetición del mismo mensaje dentro de este plazo no es un mensaje nuevo. */
+    /** Repetición del firmware con el mismo número de mensaje: no es un mensaje nuevo. */
     private static final long DUPLICATE_MS = 30 * 60 * 1000L;
+    /**
+     * Sin número de mensaje solo se descartan las copias inmediatas (los ecos de dos
+     * digipeaters). Con una ventana larga se perdían mensajes repetidos a propósito, que en
+     * APRS son de lo más normal («ok», «?», «recibido»).
+     */
+    private static final long DUPLICATE_NO_ID_MS = 90 * 1000L;
+    /** Lo que se conserva en disco. */
+    private static final long RETENTION_MS = 90L * 24 * 3_600_000L;
     private static final String COLUMNS = "id, peer, text, msg_id, outgoing, read, state, ts";
 
     private final AprsDatabase helper;
     private final List<Listener> listeners = new CopyOnWriteArrayList<>();
+    private final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
 
     public MessageRepository(AprsDatabase helper) {
         this.helper = helper;
@@ -39,7 +48,15 @@ public class MessageRepository {
     }
 
     private void changed() {
-        for (Listener l : listeners) l.onMessagesChanged();
+        // La limpieza periódica corre en un hilo de fondo; la interfaz solo se puede tocar
+        // desde el hilo principal.
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            for (Listener l : listeners) l.onMessagesChanged();
+        } else {
+            main.post(() -> {
+                for (Listener l : listeners) l.onMessagesChanged();
+            });
+        }
     }
 
     private SQLiteDatabase db() {
@@ -72,8 +89,13 @@ public class MessageRepository {
     }
 
     public void addOutgoing(String peer, String text, String origin) {
+        addOutgoing(peer, text, "", origin);
+    }
+
+    /** Mensaje enviado por la propia app, que ya conoce el número con el que lo ha transmitido. */
+    public void addOutgoing(String peer, String text, String msgId, String origin) {
         supersedePending();
-        insert(peer, text, "", true, ChatMessage.SENDING, origin);
+        insert(peer, text, msgId == null ? "" : msgId, true, ChatMessage.SENDING, origin);
     }
 
     /** El tracker ha transmitido un mensaje: completa el número o anota uno enviado desde él. */
@@ -92,6 +114,16 @@ public class MessageRepository {
         insert(peer, text, msgId, true, ChatMessage.SENDING, origin);
     }
 
+    /** true si ese mensaje enviado sigue esperando acuse (lo usan los reintentos). */
+    public boolean isPending(String peer, String text, String msgId) {
+        expirePending();
+        try (Cursor c = db().rawQuery("SELECT 1 FROM messages WHERE outgoing = 1 AND peer = ? AND text = ? "
+                        + "AND msg_id = ? AND state = " + ChatMessage.SENDING + " LIMIT 1",
+                new String[]{call(peer), text == null ? "" : text, msgId == null ? "" : msgId})) {
+            return c.moveToFirst();
+        }
+    }
+
     /** Devuelve true si es un mensaje nuevo (no una repetición). */
     public boolean addIncoming(String peer, String text, String msgId, String origin) {
         if (exists(peer, text, msgId, false)) return false;
@@ -100,10 +132,13 @@ public class MessageRepository {
     }
 
     private boolean exists(String peer, String text, String msgId, boolean outgoing) {
+        boolean hasId = msgId != null && !msgId.isEmpty();
+        long window = hasId ? DUPLICATE_MS : DUPLICATE_NO_ID_MS;
         try (Cursor c = db().rawQuery("SELECT 1 FROM messages WHERE peer = ? AND text = ? "
                         + "AND (msg_id = ? OR msg_id = '' OR ? = '') AND outgoing = ? AND ts > ? LIMIT 1",
-                new String[]{call(peer), text, msgId, msgId, outgoing ? "1" : "0",
-                        String.valueOf(System.currentTimeMillis() - DUPLICATE_MS)})) {
+                new String[]{call(peer), text, msgId == null ? "" : msgId, msgId == null ? "" : msgId,
+                        outgoing ? "1" : "0",
+                        String.valueOf(System.currentTimeMillis() - window)})) {
             return c.moveToFirst();
         }
     }
@@ -116,18 +151,40 @@ public class MessageRepository {
                 ? "state = " + ChatMessage.SENDING
                 : "state IN (" + ChatMessage.SENDING + "," + ChatMessage.NO_ACK + ","
                 + ChatMessage.SUPERSEDED + ")";
-        // Sin número en alguno de los dos lados, el acuse solo vale para el envío en curso.
-        int updated = db().update("messages", v, "outgoing = 1 AND peer = ? AND " + open
-                        + " AND (msg_id = ? OR ((msg_id = '' OR ? = '') AND state = " + ChatMessage.SENDING + "))",
-                new String[]{call(peer), msgId, msgId});
+        // Sin número en alguno de los dos lados, el acuse solo puede aplicarse al envío en curso
+        // más reciente: de otro modo cerraría un mensaje distinto del que lo provocó.
+        String where = "outgoing = 1 AND peer = ? AND " + open;
+        String[] args;
+        if (msgId == null || msgId.isEmpty()) {
+            where += " AND state = " + ChatMessage.SENDING
+                    + " AND id = (SELECT MAX(id) FROM messages WHERE outgoing = 1 AND peer = ? AND state = "
+                    + ChatMessage.SENDING + ")";
+            args = new String[]{call(peer), call(peer)};
+        } else {
+            where += " AND (msg_id = ? OR (msg_id = '' AND state = " + ChatMessage.SENDING
+                    + " AND id = (SELECT MAX(id) FROM messages WHERE outgoing = 1 AND peer = ? AND state = "
+                    + ChatMessage.SENDING + ")))";
+            args = new String[]{call(peer), msgId, call(peer)};
+        }
+        int updated = db().update("messages", v, where, args);
         if (updated > 0) changed();
     }
 
     private void expirePending() {
         ContentValues v = new ContentValues();
         v.put("state", ChatMessage.NO_ACK);
-        db().update("messages", v, "outgoing = 1 AND state = " + ChatMessage.SENDING + " AND ts < ?",
+        int updated = db().update("messages", v,
+                "outgoing = 1 AND state = " + ChatMessage.SENDING + " AND ts < ?",
                 new String[]{String.valueOf(System.currentTimeMillis() - PENDING_MS)});
+        // Sin este aviso la conversación seguía mostrando «enviando…» hasta el siguiente cambio.
+        if (updated > 0) changed();
+    }
+
+    /** Borra las conversaciones más antiguas que la retención. Llamar desde un hilo de fondo. */
+    public int purgeOlderThan(long now) {
+        int deleted = db().delete("messages", "ts < ?", new String[]{String.valueOf(now - RETENTION_MS)});
+        if (deleted > 0) changed();
+        return deleted;
     }
 
     /** Último mensaje de cada conversación, la más reciente primero. */

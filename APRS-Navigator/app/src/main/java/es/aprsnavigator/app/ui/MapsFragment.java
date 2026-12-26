@@ -495,11 +495,28 @@ public class MapsFragment extends Fragment {
                 .setTitle(R.string.dialog_delete_title)
                 .setMessage(getString(R.string.dialog_delete_message, region.name))
                 .setNegativeButton(R.string.btn_cancel, null)
-                .setPositiveButton(R.string.btn_delete, (d, which) -> {
-                    mapManager.deleteRegion(region.id);
-                    refresh();
-                })
+                .setPositiveButton(R.string.btn_delete, (d, which) -> deleteRegionInBackground(region))
                 .show();
+    }
+
+    /**
+     * Borrar una zona recorre todas las teselas guardadas para ver cuáles no necesita ninguna
+     * otra zona: con un mapa grande eso son decenas de miles de filas y bloqueaba la pantalla
+     * varios segundos (y Android llegaba a mostrar «la aplicación no responde»).
+     */
+    private void deleteRegionInBackground(MapRegion region) {
+        Context ctx = requireContext().getApplicationContext();
+        Toast.makeText(ctx, getString(R.string.zone_deleting, region.name), Toast.LENGTH_SHORT).show();
+        Thread worker = new Thread(() -> {
+            boolean ok = mapManager.deleteRegion(region.id);
+            handler.post(() -> {
+                if (!isAdded()) return;
+                if (!ok) Toast.makeText(ctx, R.string.zone_delete_failed, Toast.LENGTH_SHORT).show();
+                refresh();
+            });
+        }, "map-delete-region");
+        worker.setDaemon(true);
+        worker.start();
     }
 
     private MapFragment getMapFragment() {

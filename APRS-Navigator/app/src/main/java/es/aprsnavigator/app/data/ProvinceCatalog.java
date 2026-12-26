@@ -30,7 +30,7 @@ public final class ProvinceCatalog {
         list.add(new Province("Cádiz", 36.00013, -6.47205, 37.05039, -5.08677));
         list.add(new Province("Cantabria", 42.75805, -4.85143, 43.51356, -3.15152));
         list.add(new Province("Castellón", 39.71470, -0.84630, 40.78863, 0.69108));
-        list.add(new Province("Ceuta", 35.16816, -5.42026, 35.91652, -4.29543));
+        list.add(new Province("Ceuta", 35.86600, -5.39500, 35.92000, -5.27000));
         list.add(new Province("Ciudad Real", 38.34276, -5.04695, 39.57676, -2.64099));
         list.add(new Province("Córdoba", 37.18433, -5.58564, 38.72619, -4.00082));
         list.add(new Province("Cuenca", 39.22666, -3.16550, 40.65769, -1.14240));

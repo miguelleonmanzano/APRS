@@ -45,11 +45,11 @@ public class DemoTransport implements Transport {
     private void run() {
         callback.onState(ConnectionSnapshot.State.CONNECTED, "Simulador APRS · Albacete");
         List<Station> stations = new ArrayList<>();
-        stations.add(new Station("EA5DEMO-10", 38.9945, -1.8585, "/", "#", "Digipeater DEMO Albacete"));
-        stations.add(new Station("EA5DEMO-11", 38.6668, -2.5560, "/", "#", "Digipeater DEMO Alcaraz"));
-        stations.add(new Station("EA5DEMO-12", 38.5106, -1.7010, "/", "#", "Digipeater DEMO Hellín"));
-        stations.add(new Station("EA5DEMO-13", 39.2680, -2.6020, "/", "#", "Digipeater DEMO Villarrobledo"));
-        stations.add(new Station("EA5DEMO-2", 39.2070, -2.1570, "/", "&", "Rx-only iGate DEMO La Roda"));
+        stations.add(new Station("EA5DEMO-10", 38.9945, -1.8585, "/", "#", "Digipeater DEMO Albacete", "APLRG1"));
+        stations.add(new Station("EA5DEMO-11", 38.6668, -2.5560, "/", "#", "Digipeater DEMO Alcaraz", "APLRG1"));
+        stations.add(new Station("EA5DEMO-12", 38.5106, -1.7010, "/", "#", "Digipeater DEMO Hellín", "APLRG1"));
+        stations.add(new Station("EA5DEMO-13", 39.2680, -2.6020, "/", "#", "Digipeater DEMO Villarrobledo", "APLRG1"));
+        stations.add(new Station("EA5DEMO-2", 39.2070, -2.1570, "/", "&", "Rx-only iGate DEMO La Roda", "APLRG1"));
         // Las estaciones fijas usan indicativos sin SSID (SSID 0) para que la
         // clasificación por SSID no las confunda con trackers.
         stations.add(new Station("EA5DMO", 38.9200, -1.9800, "/", "-", "Estación fija DEMO Chinchilla"));
@@ -141,12 +141,13 @@ public class DemoTransport implements Transport {
 
     private String lineForStation(Station s) {
         String info = "!" + encodePosition(s.lat, s.lon, s.table, s.symbol) + " " + s.comment + " · " + COMMENT_SUFFIX;
-        return s.callsign + ">APLRT1:" + info;
+        return s.callsign + ">" + s.tool + ":" + info;
     }
 
     private String lineForTracker(SimTracker t) {
         long altitudeFeet = Math.round(t.altitudeMeters / 0.3048);
-        String comment = String.format(Locale.ROOT, "%03d/%03d /A=%06d %s · %s",
+        // Formato canónico: rumbo/velocidad pegados al símbolo y la altitud justo después.
+        String comment = String.format(Locale.ROOT, "%03d/%03d/A=%06d %s · %s",
                 t.courseDeg, t.speedKnots, altitudeFeet, t.comment, COMMENT_SUFFIX);
         String info = "!" + encodePosition(t.curLat, t.curLon, t.table, t.symbol) + comment;
         String path = t.viaDigi == null ? "" : "," + t.viaDigi + "*";
@@ -182,14 +183,22 @@ public class DemoTransport implements Transport {
         final String table;
         final String symbol;
         final String comment;
+        /** Identificador de equipo del destino, como el que usa cada firmware real. */
+        final String tool;
 
         Station(String callsign, double lat, double lon, String table, String symbol, String comment) {
+            this(callsign, lat, lon, table, symbol, comment, "APZDMO");
+        }
+
+        Station(String callsign, double lat, double lon, String table, String symbol, String comment,
+                String tool) {
             this.callsign = callsign;
             this.lat = lat;
             this.lon = lon;
             this.table = table;
             this.symbol = symbol;
             this.comment = comment;
+            this.tool = tool;
         }
     }
 

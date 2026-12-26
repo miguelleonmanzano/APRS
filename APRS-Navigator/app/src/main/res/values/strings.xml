@@ -327,6 +327,8 @@
     <string name="connection_summary_nodes">%1$d nodos · %2$d con posición</string>
     <string name="coordinates_dms">%1$s, %2$s</string>
     <string name="zone_name_visible">Zona visible %1$s</string>
+    <string name="zone_deleting">Borrando «%1$s»…</string>
+    <string name="zone_delete_failed">No se pudo borrar la zona</string>
     <string name="search_suggestion_coords">%1$.5f, %2$.5f</string>
     <string name="tab_messages">Mensajes</string>
     <string name="btn_message">Mensaje</string>

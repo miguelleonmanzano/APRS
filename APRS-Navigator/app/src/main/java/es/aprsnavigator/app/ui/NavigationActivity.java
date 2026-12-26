@@ -114,7 +114,7 @@ public class NavigationActivity extends AppCompatActivity {
                 }
                 if (s.queryReplyAt > lastReplyShownAt) {
                     lastReplyShownAt = s.queryReplyAt;
-                    if (!s.queryReplyFrom.equalsIgnoreCase(target.callsign)) return;
+                    if (s.queryReplyFrom == null || !s.queryReplyFrom.equalsIgnoreCase(target.callsign)) return;
                     // PONG con la calidad de la señal de vuelta (si el tracker la informa) y su color.
                     StringBuilder sb = new StringBuilder("PONG  ").append(target.callsign);
                     if (!Double.isNaN(s.queryReplySnr)) sb.append(String.format(Locale.ROOT, "  SNR %.1f dB", s.queryReplySnr));
@@ -122,7 +122,9 @@ public class NavigationActivity extends AppCompatActivity {
                     switch (es.aprsnavigator.app.aprs.SignalQuality.rate(s.queryReplySnr, s.queryReplyRssi)) {
                         case GOOD: showTag(sb.toString(), 0xFF2E7D32, 0xFFFFFFFF); break;
                         case FAIR: showTag(sb.toString(), 0xFFFBC02D, 0xFF000000); break;
-                        default: showTag(sb.toString(), 0xFFC62828, 0xFFFFFFFF); break;
+                        case POOR: showTag(sb.toString(), 0xFFC62828, 0xFFFFFFFF); break;
+                        // Contestó, pero sin dato de calidad (por ejemplo, vía digipeater).
+                        default: showTag(sb.toString(), 0xFF1565C0, 0xFFFFFFFF); break;
                     }
                 }
             });

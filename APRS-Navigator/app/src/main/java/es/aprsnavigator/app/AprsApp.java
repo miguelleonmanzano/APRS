@@ -29,6 +29,26 @@ public class AprsApp extends Application {
         beepPlayer = new BeepPlayer(this);
         messageRepository = new MessageRepository(nodeRepository.getDatabase());
         connectionController = new ConnectionController(this, nodeRepository, messageRepository, beepPlayer);
+        purgeOldDataInBackground();
+    }
+
+    /**
+     * Limpieza de lo que ya ha caducado en disco. Se hace en un hilo aparte para no retrasar el
+     * arranque y una sola vez por proceso.
+     */
+    private void purgeOldDataInBackground() {
+        Thread cleaner = new Thread(() -> {
+            try {
+                long now = System.currentTimeMillis();
+                nodeRepository.purgeOlderThan(now);
+                messageRepository.purgeOlderThan(now);
+            } catch (RuntimeException ignored) {
+                // una limpieza fallida no debe impedir que la app funcione
+            }
+        }, "aprs-purge");
+        cleaner.setPriority(Thread.MIN_PRIORITY);
+        cleaner.setDaemon(true);
+        cleaner.start();
     }
 
     public NodeRepository getNodeRepository() {

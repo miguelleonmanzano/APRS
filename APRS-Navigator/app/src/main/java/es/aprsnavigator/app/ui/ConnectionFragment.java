@@ -71,6 +71,8 @@ public class ConnectionFragment extends Fragment {
     private final List<String> scanLabels = new ArrayList<>();
     private ArrayAdapter<String> scanAdapter;
     private AlertDialog scanDialog;
+    /** Diálogo de indicativo y SSID de un tracker nuevo; se cierra con la pantalla. */
+    private AlertDialog configDialog;
 
     private boolean suppressSourceEvents;
     private boolean updatingSpinner;
@@ -797,11 +799,14 @@ public class ConnectionFragment extends Fragment {
                 .setNegativeButton(R.string.btn_cancel, null)
                 .setPositiveButton(R.string.btn_accept, null)
                 .create();
+        // Se guarda para poder cerrarlo si la pantalla desaparece con el diálogo abierto.
+        configDialog = dialog;
+        dialog.setOnDismissListener(d -> configDialog = null);
         dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String base = callsignInput.getText().toString().trim().toUpperCase(Locale.ROOT);
             String ssid = ssidInput.getText().toString().trim();
             if (base.isEmpty()) {
-                Toast.makeText(requireContext(), R.string.tracker_callsign_required, Toast.LENGTH_SHORT).show();
+                Toast.makeText(ctx, R.string.tracker_callsign_required, Toast.LENGTH_SHORT).show();
                 return;
             }
             String full = base;
@@ -814,7 +819,7 @@ public class ConnectionFragment extends Fragment {
             AppPrefs.setTrackerSsid(ctx, item.address, ssid.isEmpty() ? "0" : ssid);
             syncSourceFromPrefs();
             updateBleSelected();
-            Toast.makeText(requireContext(), R.string.tracker_saved, Toast.LENGTH_SHORT).show();
+            Toast.makeText(ctx, R.string.tracker_saved, Toast.LENGTH_SHORT).show();
             dialog.dismiss();
             autoLeaveArmed = true;
             requestConnect();
@@ -918,6 +923,10 @@ public class ConnectionFragment extends Fragment {
         if (scanDialog != null) {
             scanDialog.dismiss();
             scanDialog = null;
+        }
+        if (configDialog != null) {
+            configDialog.dismiss();
+            configDialog = null;
         }
         binding = null;
     }

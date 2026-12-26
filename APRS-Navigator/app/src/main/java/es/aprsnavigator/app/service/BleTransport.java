@@ -81,23 +81,37 @@ public class BleTransport implements Transport {
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean closed;
     private volatile BluetoothGatt gatt;
-    private Callback callback;
-    private BluetoothGattCharacteristic primaryNotify;
-    private BluetoothGattCharacteristic auxNotify;
-    private BluetoothGattCharacteristic auxWriteCharacteristic;
+    private volatile Callback callback;
+    /**
+     * Identificador de la conexión en curso. Los avisos de GATT llegan en hilos del sistema y
+     * pueden aparecer después de cerrar o de reconectar: los que no traigan la sesión vigente
+     * se descartan en vez de tocar el estado de la conexión nueva.
+     */
+    private volatile int session;
+    private volatile BluetoothGattCharacteristic primaryNotify;
+    private volatile BluetoothGattCharacteristic auxNotify;
+    private volatile BluetoothGattCharacteristic auxWriteCharacteristic;
+    /** Canal de escritura de texto (UART) para los equipos que no ofrecen BLE-KISS. */
+    private volatile BluetoothGattCharacteristic textWriteCharacteristic;
     /** Canal KISS de escritura (app -> tracker) del servicio BLE-KISS: transmite por radio las tramas que se le escriben. */
-    private BluetoothGattCharacteristic kissWriteCharacteristic;
-    private AprsStreamDecoder decoder;
-    private NmeaGpsParser nmeaParser;
+    private volatile BluetoothGattCharacteristic kissWriteCharacteristic;
+    private volatile AprsStreamDecoder decoder;
+    private volatile NmeaGpsParser nmeaParser;
     private static final int PREFERRED_MTU = 247;
     private static final long MTU_TIMEOUT_MS = 2000L;
-    private boolean servicesRequested;
+    /** Tamaño máximo de carga útil por escritura, según el MTU negociado (3 bytes de cabecera). */
+    private volatile int writeChunk = 20;
+    private volatile boolean servicesRequested;
     /** La línea «status» en curso ya se ha procesado. */
     private boolean auxStatusHandled;
-    private ByteArrayOutputStream auxLineBuffer;
-    private boolean connectedEmitted;
-    private int awaitingStage = STAGE_NONE;
-    private final List<ParsedPacket> decodedPackets = new ArrayList<>();
+    private volatile ByteArrayOutputStream auxLineBuffer;
+    private volatile boolean connectedEmitted;
+    private volatile int awaitingStage = STAGE_NONE;
+    /** Intentos de conexión ya realizados: el primer connectGatt falla a menudo con el código 133. */
+    private int connectAttempts;
+    private volatile BluetoothDevice device;
+    /** Número máximo de intentos antes de dar la conexión por fallida. */
+    private static final int MAX_CONNECT_ATTEMPTS = 3;
     /** Indicativo propio del tracker, aprendido de su estado, sus tramas, su nombre o su GATT. */
     private volatile String ownCallsign = "";
     /** De donde sale el indicativo propio actual (vease AppPrefs.CALL_FROM_*). */
@@ -136,6 +150,10 @@ public class BleTransport implements Transport {
 
     @Override
     public void start(Callback callback) {
+        this.session++;
+        this.closed = false;
+        this.connectAttempts = 0;
+        this.writeChunk = 20;
         this.callback = callback;
         // Las sentencias NMEA que el firmware reenvía intercaladas con KISS alimentan el GPS
         // del tracker (nº de satélites); no se guardan como nodo ni suenan.
@@ -147,6 +165,7 @@ public class BleTransport implements Transport {
         this.primaryNotify = null;
         this.auxNotify = null;
         this.auxWriteCharacteristic = null;
+        this.textWriteCharacteristic = null;
         this.kissWriteCharacteristic = null;
         this.identityQueue.clear();
         this.deviceAddress = AppPrefs.getBleMac(context);
@@ -177,8 +196,9 @@ public class BleTransport implements Transport {
                 callback.onState(ConnectionSnapshot.State.ERROR, "Activa el Bluetooth del teléfono");
                 return;
             }
-            BluetoothDevice device = adapter.getRemoteDevice(mac);
+            this.device = adapter.getRemoteDevice(mac);
             callback.onState(ConnectionSnapshot.State.CONNECTING, "Conectando Bluetooth LE…");
+            connectAttempts = 1;
             gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE);
             if (gatt == null) {
                 callback.onState(ConnectionSnapshot.State.ERROR, "No se pudo iniciar la conexión Bluetooth LE");
@@ -188,6 +208,24 @@ public class BleTransport implements Transport {
         } catch (IllegalArgumentException iae) {
             callback.onState(ConnectionSnapshot.State.ERROR, "Dirección Bluetooth LE no válida");
         }
+    }
+
+    /** Cierra el GATT actual y vuelve a conectar tras una pausa corta. */
+    @SuppressLint("MissingPermission")
+    private void retryConnect() {
+        final int gen = session;
+        closeGatt();
+        main.postDelayed(() -> {
+            if (closed || gen != session || device == null) return;
+            servicesRequested = false;
+            connectAttempts++;
+            try {
+                gatt = device.connectGatt(context, false, gattCallback, BluetoothDevice.TRANSPORT_LE);
+                if (gatt == null) fail("No se pudo iniciar la conexión Bluetooth LE");
+            } catch (SecurityException e) {
+                fail("Permiso de Bluetooth denegado");
+            }
+        }, 700L);
     }
 
     /** Descubre los servicios una sola vez, tras negociar el MTU o agotar la espera. */
@@ -204,7 +242,17 @@ public class BleTransport implements Transport {
     private final BluetoothGattCallback gattCallback = new BluetoothGattCallback() {
         @Override
         public void onConnectionStateChange(BluetoothGatt g, int status, int newState) {
-            if (closed) return;
+            if (closed || g != gatt) return;
+            if (newState == BluetoothProfile.STATE_DISCONNECTED
+                    && status != BluetoothGatt.GATT_SUCCESS && !connectedEmitted
+                    && connectAttempts < MAX_CONNECT_ATTEMPTS) {
+                // Error típico al primer intento con equipos no emparejados (código 133):
+                // hay que cerrar el GATT y volver a conectar en vez de darlo por perdido.
+                Log.w(TAG, "conexión BLE fallida (código " + status + "), reintento "
+                        + (connectAttempts + 1) + " de " + MAX_CONNECT_ATTEMPTS);
+                retryConnect();
+                return;
+            }
             if (newState == BluetoothProfile.STATE_CONNECTED) {
                 if (callback != null) callback.onState(ConnectionSnapshot.State.CONNECTING, "Descubriendo servicios BLE…");
                 // Con el MTU por defecto (23) cada aviso lleva solo 20 bytes y las respuestas
@@ -228,6 +276,9 @@ public class BleTransport implements Transport {
         @Override
         public void onMtuChanged(BluetoothGatt g, int mtu, int status) {
             Log.d(TAG, "MTU=" + mtu + " status=" + status);
+            if (status == BluetoothGatt.GATT_SUCCESS && mtu > 23) {
+                writeChunk = mtu - 3;
+            }
             discoverServicesOnce(g);
         }
 
@@ -252,6 +303,9 @@ public class BleTransport implements Transport {
             // posición ?APRSP mientras la pantalla «Rastreo» está activa.
             auxWriteCharacteristic = auxNotify != null ? findCharacteristic(g, NUS_RX_WRITE) : null;
             kissWriteCharacteristic = KISS_RX_NOTIFY.equals(rx.getUuid()) ? findCharacteristic(g, KISS_TX_WRITE) : null;
+            // Equipos con UART de texto (LoRa APRS Tracker, HM-10): su canal de escritura
+            // permite entregarles tramas TNC2 para que las transmitan por radio.
+            textWriteCharacteristic = KISS_RX_NOTIFY.equals(rx.getUuid()) ? null : findTextWrite(g, rx);
             collectIdentityCharacteristics(g);
             try {
                 if (!beginNotification(g, rx, STAGE_PRIMARY)) {
@@ -334,12 +388,18 @@ public class BleTransport implements Transport {
         BluetoothGattDescriptor descriptor = ch.getDescriptor(CCCD);
         Log.d(TAG, "activar notificaciones " + ch.getUuid() + " local=" + localOk + " cccd=" + (descriptor != null));
         if (descriptor == null) return false;
+        // Hay equipos cuya característica solo admite indicaciones (con confirmación) en vez de
+        // notificaciones: si se les pide el valor equivocado, se conectan pero no envían nada.
+        boolean notifies = (ch.getProperties() & BluetoothGattCharacteristic.PROPERTY_NOTIFY) != 0;
+        byte[] enable = notifies
+                ? BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                : BluetoothGattDescriptor.ENABLE_INDICATION_VALUE;
         int result;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            result = g.writeDescriptor(descriptor, BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+            result = g.writeDescriptor(descriptor, enable);
         } else {
             //noinspection deprecation
-            descriptor.setValue(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE);
+            descriptor.setValue(enable);
             //noinspection deprecation
             result = g.writeDescriptor(descriptor) ? BluetoothStatusCodes.SUCCESS : -1;
         }
@@ -383,14 +443,25 @@ public class BleTransport implements Transport {
         if (characteristic != null) {
             Log.d(TAG, "datos BLE de " + characteristic.getUuid() + ": " + (value == null ? 0 : value.length) + " bytes");
         }
-        if (value == null || value.length == 0 || callback == null || characteristic == null) return;
+        Callback cb = callback;
+        BluetoothGattCharacteristic primary = primaryNotify;
+        AprsStreamDecoder dec = decoder;
+        if (value == null || value.length == 0 || cb == null || characteristic == null) return;
         UUID uuid = characteristic.getUuid();
-        if (primaryNotify != null && primaryNotify.getUuid().equals(uuid)) {
-            decodedPackets.clear();
-            decoder.feed(value, value.length, System.currentTimeMillis(), decodedPackets);
+        if (primary != null && dec != null && primary.getUuid().equals(uuid)) {
+            // La lista es local: las notificaciones llegan en hilos del sistema y una lista
+            // compartida mezclaría los paquetes de dos avisos simultáneos.
+            List<ParsedPacket> packets = new ArrayList<>(4);
+            long now = System.currentTimeMillis();
+            synchronized (this) {
+                dec.feed(value, value.length, now, packets);
+                // En un canal UART cada notificación es un mensaje completo: hay equipos que no
+                // terminan la trama con CR/LF y, sin este cierre, se concatenaría con la siguiente.
+                if (!KISS_RX_NOTIFY.equals(uuid)) dec.flushPendingLine(now, packets);
+            }
             Log.d(TAG, "notificación BLE-KISS/UART: " + value.length + " bytes, modo="
-                    + decoder.getMode() + ", paquetes=" + decodedPackets.size());
-            for (ParsedPacket p : decodedPackets) callback.onPacket(p);
+                    + dec.getMode() + ", paquetes=" + packets.size());
+            for (ParsedPacket p : packets) cb.onPacket(p);
         } else if (auxNotify != null && auxNotify.getUuid().equals(uuid)) {
             feedAuxEvents(value);
         }
@@ -407,7 +478,7 @@ public class BleTransport implements Transport {
     }
 
     /** Acumula el canal NUS de eventos (líneas JSON) y extrae los avisos «evt=rx». */
-    private void feedAuxEvents(byte[] value) {
+    private synchronized void feedAuxEvents(byte[] value) {
         if (auxLineBuffer == null) return;
         // Cada evento empieza en un aviso nuevo: si quedaba una línea sin terminar (el
         // firmware la cortó), se cierra aquí para que no se trague el evento siguiente.
@@ -617,8 +688,26 @@ public class BleTransport implements Transport {
         return writeBytes(auxWriteCharacteristic, (cmd.toString() + "\n").getBytes(StandardCharsets.UTF_8));
     }
 
-    @SuppressLint("MissingPermission")
+    /**
+     * Escribe el payload troceándolo según el MTU negociado. Con el MTU por defecto solo caben
+     * 20 bytes por escritura, así que una trama larga hay que partirla o se pierde.
+     */
     private boolean writeBytes(BluetoothGattCharacteristic writeChar, byte[] payload) {
+        if (payload == null) return false;
+        int chunk = Math.max(20, writeChunk);
+        if (payload.length <= chunk) return writeChunkBytes(writeChar, payload);
+        boolean ok = true;
+        for (int offset = 0; offset < payload.length && ok; offset += chunk) {
+            int size = Math.min(chunk, payload.length - offset);
+            byte[] part = new byte[size];
+            System.arraycopy(payload, offset, part, 0, size);
+            ok = writeChunkBytes(writeChar, part);
+        }
+        return ok;
+    }
+
+    @SuppressLint("MissingPermission")
+    private boolean writeChunkBytes(BluetoothGattCharacteristic writeChar, byte[] payload) {
         BluetoothGatt g = gatt;
         if (closed || g == null || writeChar == null) return false;
         try {
@@ -653,10 +742,7 @@ public class BleTransport implements Transport {
      */
     @Override
     public boolean sendMessage(String to, String text) {
-        if (closed || gatt == null || (auxWriteCharacteristic == null && kissWriteCharacteristic == null)
-                || primaryNotify == null || !primaryNotify.getUuid().equals(KISS_RX_NOTIFY) || !connectedEmitted) {
-            return false;
-        }
+        if (!canSendRaw()) return false;
         if (ownCallsign.isEmpty() && auxWriteCharacteristic == null) {
             Log.w(TAG, "consulta APRS RF: aún no se conoce el indicativo propio, no se transmite");
             return false;
@@ -698,11 +784,12 @@ public class BleTransport implements Transport {
         }
     }
 
-    /** true si el equipo puede transmitir tramas por radio (NUS de Chirptenna o BLE-KISS). */
+    /** true si el equipo puede transmitir tramas por radio (NUS de Chirptenna, BLE-KISS o UART). */
     @Override
     public boolean canSendRaw() {
         return !closed && gatt != null && connectedEmitted
-                && (auxWriteCharacteristic != null || kissWriteCharacteristic != null);
+                && (auxWriteCharacteristic != null || kissWriteCharacteristic != null
+                    || textWriteCharacteristic != null);
     }
 
     @Override
@@ -762,6 +849,12 @@ public class BleTransport implements Transport {
                 byte[] kiss = es.aprsnavigator.app.aprs.Ax25Kiss.encodeTnc2(tnc2);
                 return kiss != null && writeBytes(kissWriteCharacteristic, kiss);
             }
+            if (textWriteCharacteristic != null) {
+                // Equipos con UART de texto (LoRa APRS Tracker y similares): se les entrega la
+                // línea TNC2 tal cual, terminada en salto de línea.
+                return writeBytes(textWriteCharacteristic,
+                        (tnc2 + "\r\n").getBytes(StandardCharsets.ISO_8859_1));
+            }
         } catch (Exception e) {
             Log.w(TAG, "No se pudo transmitir la trama", e);
         }
@@ -786,12 +879,52 @@ public class BleTransport implements Transport {
                     // Nordic UART / HM-10: en Chirptenna el NUS es el canal de configuración;
                     // solo se usa como flujo APRS si el equipo no ofrece BLE-KISS.
                     if (preferred == null) preferred = ch;
-                } else if (fallback == null) {
+                } else if (fallback == null && !isStandardProfile(service.getUuid())) {
+                    // Último recurso: una característica propietaria. Se descartan los perfiles
+                    // estándar (nivel de batería, hora, etc.), que no llevan tramas APRS.
                     fallback = ch;
                 }
             }
         }
         return preferred != null ? preferred : fallback;
+    }
+
+    /**
+     * true si el UUID pertenece al rango de perfiles estándar de Bluetooth SIG
+     * (0000xxxx-0000-1000-8000-00805f9b34fb), salvo el HM-10, que sí lleva un UART.
+     */
+    private static boolean isStandardProfile(UUID uuid) {
+        if (uuid == null) return false;
+        if (HM10_SERVICE.equals(uuid)) return false;
+        return uuid.getLeastSignificantBits() == 0x800000805f9b34fbL
+                && (uuid.getMostSignificantBits() & 0xFFFF00000000FFFFL) == 0x0000000000001000L;
+    }
+
+    /**
+     * Canal de escritura de texto que acompaña al flujo UART: el RX de Nordic UART, la propia
+     * característica del HM-10 (que es de lectura y escritura) o, si no, cualquier característica
+     * escribible del mismo servicio.
+     */
+    private BluetoothGattCharacteristic findTextWrite(BluetoothGatt g, BluetoothGattCharacteristic rx) {
+        BluetoothGattCharacteristic nus = findCharacteristic(g, NUS_RX_WRITE);
+        if (nus != null) return nus;
+        if (isWritable(rx)) return rx;
+        List<BluetoothGattService> services = g.getServices();
+        if (services == null) return null;
+        for (BluetoothGattService service : services) {
+            if (!service.getCharacteristics().contains(rx)) continue;
+            for (BluetoothGattCharacteristic ch : service.getCharacteristics()) {
+                if (isWritable(ch)) return ch;
+            }
+        }
+        return null;
+    }
+
+    private static boolean isWritable(BluetoothGattCharacteristic ch) {
+        if (ch == null) return false;
+        int props = ch.getProperties();
+        return (props & BluetoothGattCharacteristic.PROPERTY_WRITE) != 0
+                || (props & BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE) != 0;
     }
 
     private BluetoothGattCharacteristic findCharacteristic(BluetoothGatt g, UUID uuid) {
@@ -835,9 +968,25 @@ public class BleTransport implements Transport {
     @Override
     public void close() {
         closed = true;
+        session++;
         awaitingStage = STAGE_NONE;
         main.removeCallbacks(statusPoll);
         main.removeCallbacksAndMessages(null);
         closeGatt();
+        // Se sueltan las referencias de la sesión bajo el mismo cerrojo que usa la recepción,
+        // para que una notificación tardía no siga alimentando el decodificador ya cerrado.
+        synchronized (this) {
+            decoder = null;
+            nmeaParser = null;
+            auxLineBuffer = null;
+            primaryNotify = null;
+            auxNotify = null;
+            auxWriteCharacteristic = null;
+            textWriteCharacteristic = null;
+            kissWriteCharacteristic = null;
+            connectedEmitted = false;
+            callback = null;
+            device = null;
+        }
     }
 }

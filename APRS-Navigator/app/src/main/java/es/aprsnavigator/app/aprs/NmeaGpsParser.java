@@ -30,6 +30,11 @@ public final class NmeaGpsParser {
     private double lon = Double.NaN;
     private int ggaSats = -1;
     private int gsaSats = -1;
+    /** Fijación afirmada por GGA o RMC, que son la fuente autoritativa. */
+    private boolean ggaFix;
+    /** Fijación y satélites en uso declarados por cada constelación en sus sentencias GSA. */
+    private final Map<String, Boolean> gsaFix = new HashMap<>();
+    private final Map<String, Integer> gsaUsed = new HashMap<>();
     private final Map<String, GsvTalker> gsvTalkers = new HashMap<>();
     private TrackerGpsStatus lastEmitted;
     private long lastEmitAt = Long.MIN_VALUE;
@@ -45,6 +50,9 @@ public final class NmeaGpsParser {
         lon = Double.NaN;
         ggaSats = -1;
         gsaSats = -1;
+        ggaFix = false;
+        gsaFix.clear();
+        gsaUsed.clear();
         gsvTalkers.clear();
         lastEmitted = null;
         lastEmitAt = Long.MIN_VALUE;
@@ -75,7 +83,7 @@ public final class NmeaGpsParser {
                 updated = applyRmc(f);
                 break;
             case "GSA":
-                updated = applyGsa(f);
+                updated = applyGsa(f, type);
                 break;
             case "GSV":
                 updated = applyGsv(f, type, now);
@@ -133,6 +141,7 @@ public final class NmeaGpsParser {
         if (sats >= 0) ggaSats = Math.min(99, sats);
         // TinyGPS++ da por buena la posición con calidad > 0 y coordenadas válidas.
         hasFix = quality > 0 && validCoords(f[2], f[3], f[4], f[5]);
+        ggaFix = hasFix;
         if (hasFix) setPosition(f[2], f[3], f[4], f[5]);
         return true;
     }
@@ -142,21 +151,37 @@ public final class NmeaGpsParser {
         String status = f[2].trim();
         if (status.isEmpty()) return false;
         hasFix = "A".equalsIgnoreCase(status) && validCoords(f[3], f[4], f[5], f[6]);
+        ggaFix = hasFix;
         if (hasFix) setPosition(f[3], f[4], f[5], f[6]);
         return true;
     }
 
-    private boolean applyGsa(String[] f) {
+    /**
+     * Los receptores multiconstelación de estos equipos envían una GSA por constelación
+     * ($GPGSA, $GLGSA, $GAGSA…) y las que no tienen satélites llegan con modo 1. Si la última
+     * mandara, una constelación vacía anularía la fijación que acaba de dar otra o la GGA.
+     */
+    private boolean applyGsa(String[] f, String type) {
         if (f.length < 3) return false;
         int mode = parseInt(f[2], -1);
         if (mode < 0) return false;
-        hasFix = mode >= 2;
+        String talker = type.length() >= 2 ? type.substring(0, 2) : "GN";
+        gsaFix.put(talker, mode >= 2);
+        boolean any = ggaFix;
         int used = 0;
+        for (Boolean fix : gsaFix.values()) {
+            if (Boolean.TRUE.equals(fix)) any = true;
+        }
         int end = Math.min(f.length, 15);
         for (int i = 3; i < end; i++) {
             if (parseInt(f[i], -1) > 0) used++;
         }
-        gsaSats = hasFix ? used : 0;
+        if (mode >= 2) gsaUsed.put(talker, used);
+        else gsaUsed.remove(talker);
+        int total = 0;
+        for (Integer n : gsaUsed.values()) total += n;
+        hasFix = any;
+        gsaSats = total;
         return true;
     }
 

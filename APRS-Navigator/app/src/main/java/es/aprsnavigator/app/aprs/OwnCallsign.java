@@ -12,11 +12,17 @@ import java.util.regex.Pattern;
  */
 public final class OwnCallsign {
     /**
-     * Indicativo amateur: 1-2 letras de prefijo, dígito de región, 1-4 letras de sufijo y
-     * SSID opcional. Los bordes evitan capturar piezas de nombres de producto.
+     * Indicativo amateur: prefijo de 1-2 caracteres (que puede empezar por dígito, como 9A1ABC
+     * o 2E0ABC), dígito de región, 1-4 letras de sufijo y SSID opcional de 0 a 15. Los bordes
+     * evitan capturar piezas de nombres de producto.
      */
     private static final Pattern SHAPE = Pattern.compile(
-            "(?<![A-Z0-9-])([A-Z]{1,2}[0-9][A-Z]{1,4})(?:-(\\d{1,2}))?(?![A-Z0-9-])");
+            "(?<![A-Z0-9-])([A-Z0-9]{1,2}[0-9][A-Z]{1,4})(?:-([0-9]|1[0-5]))?(?![A-Z0-9-])");
+
+    /** Indicativos de ejemplo que traen de fábrica algunos firmwares: no son el del usuario. */
+    private static final java.util.Set<String> PLACEHOLDERS = new java.util.HashSet<>(
+            java.util.Arrays.asList("N0CALL", "NOCALL", "MYCALL", "NOCALL-0", "N0CALL-0",
+                    "A0AAA", "AB0CDE", "CALLSIGN"));
 
     private OwnCallsign() {
     }
@@ -33,6 +39,7 @@ public final class OwnCallsign {
             String ssid = m.group(2);
             String call = ssid == null ? base : base + "-" + ssid;
             if (!AprsParser.isValidCallsign(call)) continue;
+            if (PLACEHOLDERS.contains(base) || PLACEHOLDERS.contains(call)) continue;
             return call;
         }
         return null;

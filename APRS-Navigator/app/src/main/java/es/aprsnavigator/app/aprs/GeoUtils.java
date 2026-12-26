@@ -33,7 +33,17 @@ public final class GeoUtils {
     }
 
     public static boolean isValidPosition(double lat, double lon) {
-        return !Double.isNaN(lat) && !Double.isNaN(lon) && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+        return !Double.isNaN(lat) && !Double.isNaN(lon) && !Double.isInfinite(lat) && !Double.isInfinite(lon)
+                && lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180;
+    }
+
+    /**
+     * Posición utilizable: además de válida, descarta el (0, 0) del golfo de Guinea, que es lo
+     * que transmiten estos trackers cuando su GPS todavía no tiene fijación. Guardarlo mueve la
+     * estación miles de kilómetros y estropea el historial y la clasificación del nodo.
+     */
+    public static boolean isUsablePosition(double lat, double lon) {
+        return isValidPosition(lat, lon) && (Math.abs(lat) > 1e-4 || Math.abs(lon) > 1e-4);
     }
 
     public static String formatCoord(double lat, double lon) {

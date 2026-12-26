@@ -54,8 +54,15 @@ public final class StartupPicker {
                 close();
                 return;
             }
-            // La cuenta solo avanza si la ventana está a la vista (no con el selector de permisos encima).
-            if (!paused && dialog.getWindow().getDecorView().hasWindowFocus()) remaining--;
+            // La cuenta solo avanza si la ventana está a la vista (no con el selector de permisos
+            // encima). Si la ventana ya no existe, no hay nada que contar.
+            View decor = dialog == null || dialog.getWindow() == null
+                    ? null : dialog.getWindow().getDecorView();
+            if (decor == null) {
+                close();
+                return;
+            }
+            if (!paused && decor.hasWindowFocus()) remaining--;
             if (remaining <= 0) {
                 if (defaultVisible() || items.isEmpty()) {
                     connectDefault();
@@ -64,7 +71,9 @@ public final class StartupPicker {
                 paused = true;
             }
             update();
-            handler.postDelayed(this, 1000L);
+            // Detenida la cuenta, no hace falta seguir despertando al teléfono cada segundo: el
+            // texto se refresca solo cuando el escaneo trae resultados nuevos.
+            if (!paused) handler.postDelayed(this, 1000L);
         }
     };
 

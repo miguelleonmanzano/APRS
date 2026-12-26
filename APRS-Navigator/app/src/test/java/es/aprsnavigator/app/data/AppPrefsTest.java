@@ -12,7 +12,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Prueba de regresión para el fallo EA5KGJ: al instalar la APK otra persona y conectar su
+ * Prueba de regresión para el fallo EA5XXX: al instalar la APK otra persona y conectar su
  * tracker, la app nunca debe mostrar el indicativo del autor ({@code tracker_callsign} legacy)
  * como indicativo propio de un equipo distinto. Cada tracker tiene su propio
  * {@code own_call_<MAC>}.
@@ -79,7 +79,7 @@ public class AppPrefsTest {
     @Test
     public void macVaciaNoDevuelveLegacyGeneral() {
         Map<String, Object> values = new HashMap<>();
-        values.put(AppPrefs.KEY_TRACKER_CALLSIGN, "EA5KGJ"); // legacy general del autor
+        values.put(AppPrefs.KEY_TRACKER_CALLSIGN, "EA5XXX"); // legacy general del autor
         SharedPreferences prefs = fakePrefs(values);
         // Clave vacía (sin MAC): nunca debe devolver el legacy general.
         assertEquals("", AppPrefs.resolveOwnCallsign(prefs, "",
@@ -90,22 +90,22 @@ public class AppPrefsTest {
     public void trackerDistintoNoHeredaIndicativoDelOtro() {
         Map<String, Object> values = new HashMap<>();
         // Equipo A ya tiene su indicativo guardado.
-        values.put(AppPrefs.OWN_CALL_PREFIX + macKey(MAC_A), "EA5KGJ-7");
+        values.put(AppPrefs.OWN_CALL_PREFIX + macKey(MAC_A), "EA5XXX-7");
         // El equipo B no tiene indicativo propio.
         SharedPreferences prefs = fakePrefs(values);
         String forB = AppPrefs.resolveOwnCallsign(prefs, MAC_B,
                 AppPrefs.SOURCE_BLE, MAC_B, "");
-        assertEquals("", forB); // no hereda EA5KGJ-7 del equipo A
+        assertEquals("", forB); // no hereda EA5XXX-7 del equipo A
     }
 
     @Test
     public void legacyGeneralNoSePropagaATrackerDiferente() {
         Map<String, Object> values = new HashMap<>();
-        // tracker_callsign legacy del autor (EA5KGJ) y migración aún no hecha.
-        values.put(AppPrefs.KEY_TRACKER_CALLSIGN, "EA5KGJ");
+        // tracker_callsign legacy del autor (EA5XXX) y migración aún no hecha.
+        values.put(AppPrefs.KEY_TRACKER_CALLSIGN, "EA5XXX");
         values.put(AppPrefs.KEY_OWN_CALL_MIGRATED, false);
         SharedPreferences prefs = fakePrefs(values);
-        // Consultamos el equipo B (MAC distinto al recordado MAC_A): no debe heredar EA5KGJ.
+        // Consultamos el equipo B (MAC distinto al recordado MAC_A): no debe heredar EA5XXX.
         String forB = AppPrefs.resolveOwnCallsign(prefs, MAC_B,
                 AppPrefs.SOURCE_BLE, MAC_A, "");
         assertEquals("", forB);
@@ -116,14 +116,14 @@ public class AppPrefsTest {
     @Test
     public void legadoSoloAlEquipoRecordado() {
         Map<String, Object> values = new HashMap<>();
-        values.put(AppPrefs.KEY_TRACKER_CALLSIGN, "EA5KGJ");
+        values.put(AppPrefs.KEY_TRACKER_CALLSIGN, "EA5XXX");
         values.put(AppPrefs.KEY_OWN_CALL_MIGRATED, false);
         SharedPreferences prefs = fakePrefs(values);
-        // El equipo recordado (BLE) es MAC_A: la migración le asigna EA5KGJ.
+        // El equipo recordado (BLE) es MAC_A: la migración le asigna EA5XXX.
         String forA = AppPrefs.resolveOwnCallsign(prefs, MAC_A,
                 AppPrefs.SOURCE_BLE, MAC_A, "");
-        assertEquals("EA5KGJ", forA);
-        assertEquals("EA5KGJ", values.get(AppPrefs.OWN_CALL_PREFIX + macKey(MAC_A)));
+        assertEquals("EA5XXX", forA);
+        assertEquals("EA5XXX", values.get(AppPrefs.OWN_CALL_PREFIX + macKey(MAC_A)));
         // Ya marcada como migrada: no se reintenta.
         assertEquals(true, values.get(AppPrefs.KEY_OWN_CALL_MIGRATED));
     }
@@ -131,7 +131,7 @@ public class AppPrefsTest {
     @Test
     public void yaMigradoNoDevuelveLegacy() {
         Map<String, Object> values = new HashMap<>();
-        values.put(AppPrefs.KEY_TRACKER_CALLSIGN, "EA5KGJ");
+        values.put(AppPrefs.KEY_TRACKER_CALLSIGN, "EA5XXX");
         values.put(AppPrefs.KEY_OWN_CALL_MIGRATED, true);
         SharedPreferences prefs = fakePrefs(values);
         assertEquals("", AppPrefs.resolveOwnCallsign(prefs, MAC_A,

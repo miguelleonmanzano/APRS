@@ -69,15 +69,44 @@ public class AprsParserTest {
         assertEquals(720 * 0.3048, p.altitudeMeters, 1e-6);
     }
 
+    /**
+     * La velocidad comprimida va codificada como 1,08^s - 1 nudos. El ejemplo de la
+     * especificación APRS es cs = «7P», que son 88° y 36,2 nudos: antes se interpretaba como
+     * un número base 91 y salían 431 nudos (casi 800 km/h) en cuanto el tracker se movía.
+     */
     @Test
     public void decodesCompressedCourseAndSpeed() {
         String body = "/" + encodeCompressedLat(38.99) + encodeCompressedLon(-1.86) + ">"
-                + (char) (33 + 22) + (char) (33 + 4) + (char) (33 + 36) + " Texto";
+                + "7P" + "G" + "Texto";
         ParsedPacket p = AprsParser.parseTnc2("EA5COMP-2>APLRT1:!" + body, 1000L, 0);
         assertNotNull(p);
         assertEquals(88.0, p.course, 1e-6);
-        assertEquals(40.0, p.speedKnots, 1e-6);
+        assertEquals(36.2, p.speedKnots, 0.05);
         assertEquals("Texto", p.comment);
+    }
+
+    /** Si el byte de tipo marca origen GGA, los dos bytes «cs» son altitud, no velocidad. */
+    @Test
+    public void decodesCompressedAltitudeInsteadOfSpeed() {
+        String body = "/" + encodeCompressedLat(38.99) + encodeCompressedLon(-1.86) + ">"
+                + "S]" + "S" + "Globo";
+        ParsedPacket p = AprsParser.parseTnc2("EA5COMP-2>APLRT1:!" + body, 1000L, 0);
+        assertNotNull(p);
+        assertNull(p.speedKnots);
+        assertNull(p.course);
+        assertNotNull(p.altitudeMeters);
+        assertEquals(10004 * 0.3048, p.altitudeMeters, 5.0);
+    }
+
+    /** Un tracker parado no debe aparecer con velocidad. */
+    @Test
+    public void compressedWithoutMovementHasNoSpeed() {
+        String body = "/" + encodeCompressedLat(38.99) + encodeCompressedLon(-1.86) + ">"
+                + " sT" + "Parado";
+        ParsedPacket p = AprsParser.parseTnc2("EA5COMP-2>APLRT1:!" + body, 1000L, 0);
+        assertNotNull(p);
+        assertNull(p.speedKnots);
+        assertNull(p.course);
     }
 
     @Test
@@ -96,7 +125,7 @@ public class AprsParserTest {
     public void parsesChirptennaRelayedCompressedPacketWithSsid17() {
         // Trama real recibida por un Chirptenna APRS-43E4 (evento NUS evt=rx).
         // El firmware no la envía por BLE-KISS porque su conversor AX.25 rechaza SSID > 15.
-        String line = "EA5GXB-10>APLRG1,EA5KGJ-17*:=L:m3WMwK2a !GLoRa APRS";
+        String line = "EA5GXB-10>APLRG1,EA5XXX-17*:=L:m3WMwK2a !GLoRa APRS";
         ParsedPacket p = AprsParser.parseTnc2(line, 1000L, 0);
         assertNotNull(p);
         assertEquals("EA5GXB-10", p.source);
@@ -109,7 +138,7 @@ public class AprsParserTest {
         assertEquals("a", p.symbolCode);
         assertEquals("LoRa APRS", p.comment);
         assertEquals(1, p.usedDigis.size());
-        assertEquals("EA5KGJ-17", p.usedDigis.get(0));
+        assertEquals("EA5XXX-17", p.usedDigis.get(0));
     }
 
     @Test
@@ -132,7 +161,7 @@ public class AprsParserTest {
 
     @Test
     public void detectsPositionQueryAndAckMessages() {
-        ParsedPacket query = AprsParser.parseTnc2("EA5KGJ-7>APLRG1,WIDE1-1::EA5HIR-10:?APRSP{7", 1000L, 0);
+        ParsedPacket query = AprsParser.parseTnc2("EA5XXX-7>APLRG1,WIDE1-1::EA5HIR-10:?APRSP{7", 1000L, 0);
         assertNotNull(query);
         assertEquals(ParsedPacket.Type.MESSAGE, query.type);
         assertEquals("EA5HIR-10", query.addressee);
@@ -141,10 +170,10 @@ public class AprsParserTest {
         assertTrue(query.positionQueryMessage);
         assertFalse(query.hasPosition);
 
-        ParsedPacket ack = AprsParser.parseTnc2("EA5HIR-10>APLRG1::EA5KGJ-7 :ack7", 1000L, 0);
+        ParsedPacket ack = AprsParser.parseTnc2("EA5HIR-10>APLRG1::EA5XXX-7 :ack7", 1000L, 0);
         assertNotNull(ack);
         assertEquals(ParsedPacket.Type.MESSAGE, ack.type);
-        assertEquals("EA5KGJ-7", ack.addressee);
+        assertEquals("EA5XXX-7", ack.addressee);
         assertEquals("ack7", ack.messageText);
         assertFalse(ack.positionQueryMessage);
         assertTrue(AprsParser.isPositionQuery("?APRSP"));

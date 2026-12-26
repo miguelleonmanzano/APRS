@@ -21,7 +21,7 @@ public class TrackGeometryTest {
     private static final double LAT = 39.0;
 
     private static AprsPosition p(long ts, double lat, double lon) {
-        return new AprsPosition("EA5KGJ-7", ts, lat, lon);
+        return new AprsPosition("EA5XXX-7", ts, lat, lon);
     }
 
     @Test
@@ -66,7 +66,7 @@ public class TrackGeometryTest {
     @Test
     public void pathAppendsTheCurrentPositionOnlyWhenItDiffers() {
         AprsNode node = new AprsNode();
-        node.callsign = "EA5KGJ-7";
+        node.callsign = "EA5XXX-7";
         node.hasPosition = true;
         node.lat = LAT;
         node.lon = -2.0;

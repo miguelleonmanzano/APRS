@@ -94,9 +94,9 @@ public final class AppMenu {
         }
         AlertDialog dialog = builder(activity, "Acerca de").setMessage(Html.fromHtml(
                 "<b>APRS Navigator</b><br>Versión " + version + "<br>Navegador APRS sin conexión para radioaficionados.<br><br>"
-                        + "<b>Autor</b><br>miguelleonmanzano · EA5KGJ<br><br>"
+                        + "<b>Autor</b><br>miguelleonmanzano<br><br>"
                         + "<b>Proyecto</b><br><a href=\"https://github.com/miguelleonmanzano/APRS\">github.com/miguelleonmanzano/APRS</a><br><br>"
-                        + "<b>Licencia MIT</b><br>Copyright © 2026 miguelleonmanzano (EA5KGJ)<br><br>"
+                        + "<b>Licencia MIT</b><br>Copyright © 2026 miguelleonmanzano<br><br>"
                         + "<small>Permission is hereby granted, free of charge, to any person obtaining a copy of this software "
                         + "and associated documentation files (the \"Software\"), to deal in the Software without restriction, "
                         + "including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, "

@@ -93,7 +93,7 @@ public class SppTransport implements Transport {
             }
             socket = s;
             callback.onState(ConnectionSnapshot.State.CONNECTED, deviceLabel);
-            // Muchos trackers SPP llevan su indicativo en el nombre emparejado (p. ej. «EA5KGJ-7»).
+            // Muchos trackers SPP llevan su indicativo en el nombre emparejado (p. ej. «EA5XXX-7»).
             String fromName = OwnCallsign.fromText(name);
             if (fromName != null) callback.onOwnCallsign(fromName, AppPrefs.CALL_FROM_NAME);
 

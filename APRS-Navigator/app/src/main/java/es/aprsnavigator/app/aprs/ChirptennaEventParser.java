@@ -10,10 +10,10 @@ import es.aprsnavigator.app.model.TrackerGpsStatus;
  * Nordic UART en modo lectura. Solo interesan los avisos «evt=rx», que incluyen la
  * trama APRS recibida por radio en formato TNC2:
  *
- *   {"evt":"rx","pkt":"EA5GXB-10>APLRG1,EA5KGJ-17*:=L:m3WMwK2a !GLoRa APRS","rssi":-53,"snr":4.75}
+ *   {"evt":"rx","pkt":"EA5GXB-10>APLRG1,EA5XXX-17*:=L:m3WMwK2a !GLoRa APRS","rssi":-53,"snr":4.75}
  *
  * Es un complemento de BLE-KISS: el conversor AX.25 del tracker descarta tramas con
- * SSID mayor que 15 en la ruta (como EA5KGJ-17), pero sí las anuncia por este canal.
+ * SSID mayor que 15 en la ruta (como EA5XXX-17), pero sí las anuncia por este canal.
  */
 public final class ChirptennaEventParser {
     private ChirptennaEventParser() {
@@ -49,7 +49,7 @@ public final class ChirptennaEventParser {
     /**
      * true si la trama del aviso «evt=tx» la origina el propio tracker. El firmware anuncia
      * también las repeticiones que hace como digipeater, y esas llevan el indicativo de otra
-     * estación (p. ej. {@code EA5GXB-10>APLRG1,EA5KGJ-7*}): no deben tomarse como indicativo
+     * estación (p. ej. {@code EA5GXB-10>APLRG1,EA5XXX-7*}): no deben tomarse como indicativo
      * propio, o la app acabaría tratando como «nuestro nodo» a una estación ajena.
      */
     public static boolean isOwnTransmission(ParsedPacket packet) {
@@ -65,7 +65,7 @@ public final class ChirptennaEventParser {
     /**
      * Extrae el estado del GPS del evento «status» del firmware (canal NUS). El bloque «gps»
      * del Chirptenna APRS tiene esta forma:
-     * {@code {"evt":"status","call":"EA5KGJ-5","gps":{"on":true,"present":true,"fix":true,
+     * {@code {"evt":"status","call":"EA5XXX-5","gps":{"on":true,"present":true,"fix":true,
      * "sats":9,"lat":...,"lon":...},...}}. Devuelve null si no es un «status» con datos GPS.
      */
     public static TrackerGpsStatus parseStatusGps(String jsonLine) {

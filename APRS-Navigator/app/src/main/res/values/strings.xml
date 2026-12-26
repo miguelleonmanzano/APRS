@@ -109,7 +109,7 @@
     <string name="own_src_manual">introducido manualmente</string>
     <string name="tracker_config_title">Configurar tracker</string>
     <string name="tracker_config_message">Dispositivo: %1$s\n\nIntroduce el indicativo (sin SSID) y el SSID del tracker.</string>
-    <string name="tracker_callsign_hint">Indicativo (ej. EA5KGJ)</string>
+    <string name="tracker_callsign_hint">Indicativo</string>
     <string name="tracker_ssid_hint">SSID (ej. 7)</string>
     <string name="tracker_callsign_required">Introduce un indicativo</string>
     <string name="tracker_saved">Tracker guardado</string>

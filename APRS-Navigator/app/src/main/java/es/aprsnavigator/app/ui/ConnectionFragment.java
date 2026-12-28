@@ -20,8 +20,8 @@ import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.Toast;
 
@@ -51,10 +51,19 @@ import es.aprsnavigator.app.model.ConnectionSnapshot;
 import es.aprsnavigator.app.model.GpsStatusLogic;
 import es.aprsnavigator.app.service.BleScanner;
 import es.aprsnavigator.app.service.ConnectionController;
+import es.aprsnavigator.app.service.TrackerSelector;
 
 /**
- * Pantalla de conexión: elección de fuente APRS, permisos de Bluetooth, escaneo BLE,
- * estado en vivo, registro de actividad y borrado de datos.
+ * Pantalla de configuración en tres apartados:
+ *
+ * <ol>
+ *   <li><b>Tracker conectado</b>: estado, indicativo propio (lo averigua la app a partir del
+ *       propio equipo), GPS del tracker, contadores y el botón de conectar/desconectar.</li>
+ *   <li><b>Dispositivos disponibles</b>: equipos BLE a la vista y emparejados por SPP; un toque
+ *       conecta con el elegido. La búsqueda sigue hasta que se pulsa «Detener búsqueda».</li>
+ *   <li><b>Nuevo dispositivo</b>: emparejar por Bluetooth clásico y conexión a un digipeater o
+ *       iGate de la red local.</li>
+ * </ol>
  */
 public class ConnectionFragment extends Fragment {
     private static final int ACT_NONE = 0;
@@ -66,18 +75,21 @@ public class ConnectionFragment extends Fragment {
     private ConnectionController controller;
     private NodeRepository repository;
     private BleScanner bleScanner;
+    /** Equipos emparejados por Bluetooth clásico (SPP). */
     private final List<BluetoothDevice> bondedDevices = new ArrayList<>();
-    private final List<BleScanner.Item> scanItems = new ArrayList<>();
-    private final List<String> scanLabels = new ArrayList<>();
-    private ArrayAdapter<String> scanAdapter;
-    private AlertDialog scanDialog;
-    /** Diálogo de indicativo y SSID de un tracker nuevo; se cierra con la pantalla. */
-    private AlertDialog configDialog;
-    /** Evita volver a abrir la lista de dispositivos en cada reintento del mismo fallo. */
+    /** Equipos Bluetooth LE vistos en el escaneo en curso. */
+    private final List<BleScanner.Item> bleItems = new ArrayList<>();
+    /** Ventana de búsqueda de equipos y lo que muestra. */
+    private AlertDialog deviceDialog;
+    private ArrayAdapter<String> deviceAdapter;
+    private final List<Row> deviceRows = new ArrayList<>();
+    private final List<String> deviceLabels = new ArrayList<>();
+    /** Diálogo de corrección manual del indicativo; se cierra con la pantalla. */
+    private AlertDialog callsignDialog;
+    /** Evita volver a lanzar la búsqueda en cada reintento del mismo fallo. */
     private boolean scanOfferedForError;
+    private boolean logVisible;
 
-    private boolean suppressSourceEvents;
-    private boolean updatingSpinner;
     private boolean sppPermissionRequested;
     private int pendingAction = ACT_NONE;
     private String[] pendingEssential = new String[0];
@@ -122,7 +134,7 @@ public class ConnectionFragment extends Fragment {
 
     // Tras elegir un tracker de la lista y conectar, se vuelve al mapa a los 10 s con cuenta atrás.
     private static final int AUTO_LEAVE_SECONDS = 10;
-    private final android.os.Handler leaveHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Handler leaveHandler = new Handler(Looper.getMainLooper());
     private boolean autoLeaveArmed;
     private int leaveSecondsLeft;
     private final Runnable leaveTick = new Runnable() {
@@ -157,24 +169,22 @@ public class ConnectionFragment extends Fragment {
     private final ConnectionController.Listener controllerListener = new ConnectionController.Listener() {
         @Override
         public void onConnectionChanged(ConnectionSnapshot snapshot) {
-            if (binding != null) {
-                syncSourceFromPrefs();
-                updateStatus(snapshot);
-                if (snapshot.state == ConnectionSnapshot.State.CONNECTED) {
-                    scanOfferedForError = false;
-                    if (autoLeaveArmed) startAutoLeave();
-                } else if (leaveSecondsLeft > 0 || snapshot.state == ConnectionSnapshot.State.ERROR) {
-                    stopAutoLeave();
-                    autoLeaveArmed = snapshot.state != ConnectionSnapshot.State.ERROR && autoLeaveArmed;
-                }
-                if (snapshot.state != ConnectionSnapshot.State.ERROR) scanOfferedForError = false;
-                else offerDeviceListAfterFailure();
+            if (binding == null) return;
+            updateStatus(snapshot);
+            refreshDeviceDialog();
+            if (snapshot.state == ConnectionSnapshot.State.CONNECTED) {
+                if (autoLeaveArmed) startAutoLeave();
+            } else if (leaveSecondsLeft > 0 || snapshot.state == ConnectionSnapshot.State.ERROR) {
+                stopAutoLeave();
+                autoLeaveArmed = snapshot.state != ConnectionSnapshot.State.ERROR && autoLeaveArmed;
             }
+            if (snapshot.state != ConnectionSnapshot.State.ERROR) scanOfferedForError = false;
+            else searchDevicesAfterFailure();
         }
 
         @Override
         public void onLog(String line) {
-            if (binding != null) updateLog();
+            if (binding != null && logVisible) updateLog();
         }
     };
 
@@ -202,97 +212,49 @@ public class ConnectionFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         Context ctx = requireContext();
-        suppressSourceEvents = true;
-        String type = AppPrefs.getSourceType(ctx);
-        int radioId = R.id.rb_spp;
-        if (AppPrefs.SOURCE_BLE.equals(type)) radioId = R.id.rb_ble;
-        else if (AppPrefs.SOURCE_TCP.equals(type)) radioId = R.id.rb_tcp;
-        binding.sourceGroup.check(radioId);
         binding.tcpHost.setText(AppPrefs.getTcpHost(ctx));
         binding.tcpPort.setText(String.valueOf(AppPrefs.getTcpPort(ctx)));
         binding.switchAutoReconnect.setChecked(AppPrefs.isAutoReconnect(ctx));
         binding.switchAutoFollow.setChecked(AppPrefs.isAutoFollow(ctx));
-        suppressSourceEvents = false;
 
-        updateSourceViews(type);
-        updateBleSelected();
-
-        binding.sourceGroup.setOnCheckedChangeListener((group, checkedId) -> {
-            if (suppressSourceEvents) return;
-            String newType = sourceTypeForRadio(checkedId);
-            AppPrefs.setSourceType(ctx, newType);
-            updateSourceViews(newType);
-            if (controller.getSnapshot().isActive()) {
-                controller.disconnect();
-                Toast.makeText(ctx, "Fuente cambiada. Pulsa Conectar para iniciar la nueva.", Toast.LENGTH_SHORT).show();
-            }
-            if (AppPrefs.SOURCE_SPP.equals(newType)) {
-                sppPermissionRequested = false;
-                maybeRequestSppListPermission();
-            }
-        });
-
-        binding.tcpHost.addTextChangedListener(new SimpleTextWatcher(() -> saveTcpConfig()));
-        binding.tcpPort.addTextChangedListener(new SimpleTextWatcher(() -> saveTcpConfig()));
-        binding.switchAutoReconnect.setOnCheckedChangeListener((button, checked) -> AppPrefs.setAutoReconnect(ctx, checked));
-        binding.switchAutoFollow.setOnCheckedChangeListener((button, checked) -> AppPrefs.setAutoFollow(ctx, checked));
+        binding.tcpHost.addTextChangedListener(new SimpleTextWatcher(this::saveTcpConfig));
+        binding.tcpPort.addTextChangedListener(new SimpleTextWatcher(this::saveTcpConfig));
+        binding.switchAutoReconnect.setOnCheckedChangeListener((b, checked) -> AppPrefs.setAutoReconnect(ctx, checked));
+        binding.switchAutoFollow.setOnCheckedChangeListener((b, checked) -> AppPrefs.setAutoFollow(ctx, checked));
 
         binding.btnConnect.setOnClickListener(v -> {
-            ConnectionSnapshot s = controller.getSnapshot();
-            if (s.isActive()) {
+            if (controller.getSnapshot().isActive()) {
                 controller.disconnect();
-                // Al desconectar siempre se ofrecen los dispositivos visibles.
+                // Al desconectar se enseñan de nuevo los equipos que hay a la vista.
                 requestBleScan();
             } else {
                 requestConnect();
             }
         });
+        binding.btnScanToggle.setOnClickListener(v -> requestBleScan());
+        binding.btnStartupPicker.setOnClickListener(v -> {
+            // Al volver a elegir se deja de conectar a ciegas con el equipo de siempre.
+            AppPrefs.setAlwaysConnect(ctx, false);
+            if (getActivity() instanceof MainActivity) StartupPicker.choose((MainActivity) getActivity());
+        });
         binding.btnSppPair.setOnClickListener(v -> openBluetoothSettings());
-        binding.btnBleScan.setOnClickListener(v -> requestBleScan());
+        binding.btnTcpConnect.setOnClickListener(v -> connectTcp());
         binding.btnClearAll.setOnClickListener(v -> confirmClearAll());
-
-        binding.sppSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                if (updatingSpinner) return;
-                int deviceIndex = position - 1;
-                if (deviceIndex >= 0 && deviceIndex < bondedDevices.size()) {
-                    BluetoothDevice device = bondedDevices.get(deviceIndex);
-                    AppPrefs.setSppDevice(requireContext(), device.getAddress(), safeDeviceName(device));
-                }
-            }
-
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
-            }
+        binding.btnCallsignEdit.setOnClickListener(v -> promptCallsignEdit());
+        binding.btnCallsignConfirm.setOnClickListener(v -> confirmLearnedCallsign());
+        binding.btnToggleLog.setOnClickListener(v -> {
+            logVisible = !logVisible;
+            binding.connectionLog.setVisibility(logVisible ? View.VISIBLE : View.GONE);
+            binding.btnToggleLog.setText(logVisible ? R.string.btn_hide_log : R.string.btn_show_log);
+            if (logVisible) updateLog();
         });
 
         updateStatus(controller.getSnapshot());
-        updateLog();
         loadBondedDevices();
-        // Los permisos de Bluetooth se solicitan al abrir la app (conexión automática al
-        // tracker) y también desde esta pestaña al buscar dispositivos o conectar.
-    }
-
-    /** Refleja en los controles la fuente guardada (p. ej. tras la conexión automática a BLE). */
-    private void syncSourceFromPrefs() {
-        if (binding == null) return;
-        String type = AppPrefs.getSourceType(requireContext());
-        if (!type.equals(selectedSourceType())) {
-            int radioId = R.id.rb_spp;
-            if (AppPrefs.SOURCE_BLE.equals(type)) radioId = R.id.rb_ble;
-            else if (AppPrefs.SOURCE_TCP.equals(type)) radioId = R.id.rb_tcp;
-            suppressSourceEvents = true;
-            binding.sourceGroup.check(radioId);
-            suppressSourceEvents = false;
-            updateSourceViews(type);
-        } else if (AppPrefs.SOURCE_BLE.equals(type)) {
-            updateBleSelected();
-        }
     }
 
     // ------------------------------------------------------------------
-    // Estado y registro
+    // Estado del tracker conectado
     // ------------------------------------------------------------------
 
     private void updateStatus(ConnectionSnapshot s) {
@@ -303,12 +265,7 @@ public class ConnectionFragment extends Fragment {
         String detail;
         switch (s.state) {
             case CONNECTED:
-                // «Conectado · EA5XXX-7 · Bluetooth LE»: el indicativo va antes del tipo de conexión.
-                String own = controller.getOwnCallsign().trim();
-                String source = own.isEmpty() ? s.sourceLabel
-                        : getString(R.string.connection_status_line, own, s.sourceLabel);
-                stateText = getString(R.string.connection_status_line,
-                        getString(R.string.connection_state_connected), source);
+                stateText = getString(R.string.connection_state_connected);
                 detail = s.detail == null || s.detail.isEmpty() ? s.sourceLabel : s.detail;
                 break;
             case CONNECTING:
@@ -330,12 +287,43 @@ public class ConnectionFragment extends Fragment {
         }
         binding.connState.setText(stateText);
         binding.connDetail.setText(detail);
+        updateCallsign();
         int nodes = repository.countNodes();
         int positioned = repository.countPositioned();
         binding.connStats.setText(getString(R.string.connection_packets_and_nodes,
                 s.packetCount, nodes, positioned));
         styleConnectButton(s.isActive());
         updateTrackerGps(s);
+    }
+
+    /**
+     * Indicativo propio: lo pone la app a partir de lo que diga el tracker (estado del firmware,
+     * sus transmisiones, su GATT o su nombre) o de la deducción por balizas. Solo se pide
+     * confirmación cuando es deducido, porque con él se transmite por radio.
+     */
+    private void updateCallsign() {
+        if (binding == null) return;
+        String call = controller.getOwnCallsign().trim();
+        String source = controller.getOwnCallsignSource();
+        boolean deducted = AppPrefs.CALL_FROM_DEDUCTED.equals(source);
+        if (call.isEmpty()) {
+            binding.connCallsign.setText(R.string.own_call_unknown);
+            binding.connCallsignHint.setText(R.string.own_call_hint_waiting);
+            binding.connCallsignHint.setVisibility(View.VISIBLE);
+            binding.btnCallsignConfirm.setVisibility(View.GONE);
+            return;
+        }
+        binding.connCallsign.setText(getString(R.string.own_call_known, call));
+        if (deducted) {
+            binding.connCallsignHint.setText(R.string.own_call_hint_deducted);
+            binding.connCallsignHint.setVisibility(View.VISIBLE);
+            binding.btnCallsignConfirm.setVisibility(View.VISIBLE);
+        } else {
+            binding.connCallsignHint.setText(getString(R.string.own_call_source,
+                    UiUtils.ownCallsignSourceLabel(requireContext(), source)));
+            binding.connCallsignHint.setVisibility(View.VISIBLE);
+            binding.btnCallsignConfirm.setVisibility(View.GONE);
+        }
     }
 
     /** Satélites del tracker y si tiene posición para poder mandar su baliza. */
@@ -387,62 +375,278 @@ public class ConnectionFragment extends Fragment {
     }
 
     // ------------------------------------------------------------------
-    // Fuente y configuración
+    // Indicativo propio: confirmación y corrección manual
     // ------------------------------------------------------------------
 
-    private String sourceTypeForRadio(int radioId) {
-        if (radioId == R.id.rb_ble) return AppPrefs.SOURCE_BLE;
-        if (radioId == R.id.rb_tcp) return AppPrefs.SOURCE_TCP;
-        return AppPrefs.SOURCE_SPP;
+    /** Acepta como definitivo el indicativo deducido para poder transmitir con él. */
+    private void confirmLearnedCallsign() {
+        String call = controller.getOwnCallsign().trim().toUpperCase(Locale.ROOT);
+        if (call.isEmpty()) return;
+        controller.setOwnCallsignManually(call);
+        updateCallsign();
+        Toast.makeText(requireContext(), getString(R.string.own_call_confirmed, call), Toast.LENGTH_SHORT).show();
     }
 
-    private String selectedSourceType() {
-        return sourceTypeForRadio(binding.sourceGroup.getCheckedRadioButtonId());
-    }
-
-    private void updateSourceViews(String type) {
-        binding.sourceSpp.setVisibility(AppPrefs.SOURCE_SPP.equals(type) ? View.VISIBLE : View.GONE);
-        binding.sourceBle.setVisibility(AppPrefs.SOURCE_BLE.equals(type) ? View.VISIBLE : View.GONE);
-        binding.sourceTcp.setVisibility(AppPrefs.SOURCE_TCP.equals(type) ? View.VISIBLE : View.GONE);
-        if (AppPrefs.SOURCE_BLE.equals(type)) updateBleSelected();
-    }
-
-    private void saveTcpConfig() {
-        if (binding == null || suppressSourceEvents) return;
-        String host = binding.tcpHost.getText().toString().trim();
-        int port = 8001;
-        try {
-            port = Integer.parseInt(binding.tcpPort.getText().toString().trim());
-        } catch (NumberFormatException ignored) {
-            // se guarda 0 para que la validación avise al conectar
-            port = 0;
-        }
-        AppPrefs.setTcp(requireContext(), host, port);
-    }
-
-    private void updateBleSelected() {
-        if (binding == null) return;
+    /** Por si la app se equivoca o el equipo no dice nada: indicativo y SSID a mano. */
+    private void promptCallsignEdit() {
+        if (binding == null || !isAdded()) return;
         Context ctx = requireContext();
-        String mac = AppPrefs.getBleMac(ctx);
-        if (mac == null || mac.isEmpty()) {
-            binding.bleSelected.setText(R.string.ble_none);
+        View view = getLayoutInflater().inflate(R.layout.dialog_tracker_config, null);
+        EditText callsignInput = view.findViewById(R.id.et_callsign);
+        EditText ssidInput = view.findViewById(R.id.et_ssid);
+        String current = controller.getOwnCallsign().trim();
+        int dash = current.indexOf('-');
+        if (dash > 0) {
+            callsignInput.setText(current.substring(0, dash));
+            ssidInput.setText(current.substring(dash + 1));
+        } else {
+            callsignInput.setText(current);
+        }
+        AlertDialog dialog = new MaterialAlertDialogBuilder(ctx)
+                .setTitle(R.string.tracker_config_title)
+                .setMessage(R.string.tracker_config_message)
+                .setView(view)
+                .setNegativeButton(R.string.btn_cancel, null)
+                .setPositiveButton(R.string.btn_accept, null)
+                .create();
+        callsignDialog = dialog;
+        dialog.setOnDismissListener(d -> callsignDialog = null);
+        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String base = callsignInput.getText().toString().trim().toUpperCase(Locale.ROOT);
+            String ssid = ssidInput.getText().toString().trim();
+            if (base.isEmpty()) {
+                Toast.makeText(ctx, R.string.tracker_callsign_required, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String full = base;
+            if (!base.contains("-") && !ssid.isEmpty() && !"0".equals(ssid)) full = base + "-" + ssid;
+            controller.setOwnCallsignManually(full);
+            AppPrefs.setTrackerSsid(ctx, AppPrefs.rememberedMac(ctx), ssid.isEmpty() ? "0" : ssid);
+            updateCallsign();
+            Toast.makeText(ctx, R.string.tracker_saved, Toast.LENGTH_SHORT).show();
+            dialog.dismiss();
+        }));
+        dialog.show();
+    }
+
+    // ------------------------------------------------------------------
+    // Buscar y elegir equipo
+    // ------------------------------------------------------------------
+
+    /**
+     * Ventana de búsqueda de equipos: lista en vivo de los trackers Bluetooth LE que se van
+     * viendo y de los emparejados por SPP. Un toque conecta con el elegido; «Detener búsqueda»
+     * para el muestreo sin cerrar la ventana y «Cancelar» la cierra.
+     */
+    private void showDeviceDialog() {
+        if (binding == null || !isAdded()) return;
+        Context ctx = requireContext();
+        deviceRows.clear();
+        deviceLabels.clear();
+        deviceAdapter = new ArrayAdapter<>(ctx, android.R.layout.simple_list_item_1, deviceLabels);
+        AlertDialog dialog = new MaterialAlertDialogBuilder(ctx)
+                .setTitle(R.string.devices_title)
+                .setAdapter(deviceAdapter, (d, which) -> {
+                    if (which >= 0 && which < deviceRows.size()) connectToRow(deviceRows.get(which));
+                })
+                .setNegativeButton(R.string.btn_cancel, null)
+                .setNeutralButton(R.string.btn_scan_stop, null)
+                .create();
+        deviceDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            deviceDialog = null;
+            deviceAdapter = null;
+            if (bleScanner.isScanning()) bleScanner.stop();
+        });
+        // El botón de detener/reanudar no debe cerrar la ventana, así que se engancha a mano.
+        dialog.setOnShowListener(d -> {
+            Button neutral = dialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+            neutral.setOnClickListener(v -> {
+                if (bleScanner.isScanning()) bleScanner.stop();
+                else startBleScan();
+                refreshDeviceDialog();
+            });
+        });
+        dialog.show();
+        startBleScan();
+        refreshDeviceDialog();
+    }
+
+    /** Rehace la lista de la ventana con lo que hay a la vista y lo emparejado. */
+    private void refreshDeviceDialog() {
+        if (deviceDialog == null || !isAdded()) return;
+        Context ctx = requireContext();
+        String activeMac = AppPrefs.rememberedMac(ctx).toUpperCase(Locale.ROOT);
+        boolean active = controller.getSnapshot().isActive();
+        Set<String> known = AppPrefs.getKnownBleTrackers(ctx);
+        deviceRows.clear();
+        deviceLabels.clear();
+
+        for (BleScanner.Item item : bleItems) {
+            String mac = item.address.toUpperCase(Locale.ROOT);
+            boolean isKnown = known.contains(mac);
+            boolean compatible = TrackerSelector.isSupported(new TrackerSelector.Device(
+                    item.address, item.name, item.rssi, item.serviceUuids), activeMac);
+            // Solo lo que parece un tracker o iGate APRS: la lista no es un escáner general.
+            if (!compatible && !isKnown) continue;
+            Row r = new Row();
+            r.mac = mac;
+            r.name = item.name == null || item.name.trim().isEmpty()
+                    ? AppPrefs.getKnownBleName(ctx, item.address) : item.name.trim();
+            if (r.name.isEmpty()) r.name = getString(R.string.device_unnamed);
+            r.detail = getString(R.string.device_ble_detail, item.rssi, mac);
+            r.bleItem = item;
+            r.known = isKnown;
+            r.inUse = active && mac.equals(activeMac);
+            deviceRows.add(r);
+        }
+        for (BluetoothDevice device : bondedDevices) {
+            String mac = device.getAddress().toUpperCase(Locale.ROOT);
+            if (containsMac(deviceRows, mac)) continue;
+            String name = safeDeviceName(device);
+            boolean isKnown = !AppPrefs.getOwnCallsign(ctx, mac).isEmpty();
+            if (!isKnown && !TrackerSelector.looksLikeTracker(name)) continue;
+            Row r = new Row();
+            r.mac = mac;
+            r.name = name;
+            r.detail = getString(R.string.device_spp_detail, mac);
+            r.sppDevice = device;
+            r.known = isKnown;
+            r.inUse = active && mac.equals(activeMac);
+            deviceRows.add(r);
+        }
+        deviceRows.sort((a, b) -> {
+            if (a.inUse != b.inUse) return a.inUse ? -1 : 1;
+            if (a.known != b.known) return a.known ? -1 : 1;
+            return 0;
+        });
+        for (Row r : deviceRows) {
+            String own = AppPrefs.getOwnCallsign(ctx, r.mac);
+            StringBuilder sb = new StringBuilder(r.name);
+            if (r.inUse) sb.append("  (").append(getString(R.string.device_badge_in_use)).append(')');
+            sb.append('\n');
+            if (!own.isEmpty()) sb.append(own).append(" · ");
+            sb.append(r.detail);
+            deviceLabels.add(sb.toString());
+        }
+        if (deviceAdapter != null) deviceAdapter.notifyDataSetChanged();
+
+        boolean scanning = bleScanner.isScanning();
+        deviceDialog.setTitle(scanning
+                ? getString(R.string.devices_searching_trackers, deviceRows.size())
+                : getString(R.string.devices_found_trackers, deviceRows.size()));
+        Button neutral = deviceDialog.getButton(AlertDialog.BUTTON_NEUTRAL);
+        if (neutral != null) neutral.setText(scanning ? R.string.btn_scan_stop : R.string.btn_scan_start);
+    }
+
+    private static boolean containsMac(List<Row> rows, String mac) {
+        for (Row r : rows) {
+            if (r.mac.equals(mac)) return true;
+        }
+        return false;
+    }
+
+    /** Un equipo de la lista: BLE visto en el escaneo o emparejado por SPP. */
+    private static final class Row {
+        String mac = "";
+        String name = "";
+        String detail = "";
+        BleScanner.Item bleItem;
+        BluetoothDevice sppDevice;
+        boolean known;
+        boolean inUse;
+    }
+
+    /**
+     * Conecta con el equipo elegido. No se pide nada al usuario: la app guarda el dispositivo,
+     * conecta y el indicativo (con su SSID) lo aprende del propio tracker.
+     */
+    private void connectToRow(Row row) {
+        if (binding == null || !isAdded()) return;
+        Context ctx = requireContext();
+        if (row.bleItem != null) {
+            AppPrefs.setBleDevice(ctx, row.bleItem.address,
+                    row.bleItem.name == null ? "" : row.bleItem.name.trim());
+            AppPrefs.setSourceType(ctx, AppPrefs.SOURCE_BLE);
+        } else if (row.sppDevice != null) {
+            AppPrefs.setSppDevice(ctx, row.sppDevice.getAddress(), safeDeviceName(row.sppDevice));
+            AppPrefs.setSourceType(ctx, AppPrefs.SOURCE_SPP);
+        } else {
             return;
         }
-        String name = AppPrefs.getBleName(ctx);
-        StringBuilder sb = new StringBuilder();
-        sb.append(name == null || name.isEmpty() ? "Dispositivo BLE" : name).append('\n').append(mac);
-        String own = AppPrefs.getOwnCallsign(ctx, mac);
-        if (own != null && !own.isEmpty()) {
-            sb.append('\n').append(getString(R.string.ble_selected_own, own));
-            String ssid = AppPrefs.getTrackerSsid(ctx, mac);
-            if (ssid != null && !ssid.isEmpty() && !"0".equals(ssid)) {
-                sb.append(" · SSID ").append(ssid);
-            }
-        }
-        binding.bleSelected.setText(sb.toString());
+        if (bleScanner.isScanning()) bleScanner.stop();
+        if (deviceDialog != null) deviceDialog.dismiss();
+        Toast.makeText(ctx, getString(R.string.device_connecting, row.name), Toast.LENGTH_SHORT).show();
+        autoLeaveArmed = true;
+        requestConnect();
     }
 
-    // ------------------------------------------------------------------
+    private void connectTcp() {
+        if (binding == null || !isAdded()) return;
+        saveTcpConfig();
+        AppPrefs.setSourceType(requireContext(), AppPrefs.SOURCE_TCP);
+        requestConnect();
+    }
+
+    private void startBleScan() {
+        if (bleScanner.isScanning()) return;
+        bleItems.clear();
+        // Muestreo continuo: la lista sigue viva hasta que se pulsa «Detener búsqueda», se
+        // elige un equipo o se cierra la ventana.
+        bleScanner.startContinuous(new BleScanner.Listener() {
+            @Override
+            public void onScanResults(List<BleScanner.Item> items) {
+                if (binding == null) return;
+                bleItems.clear();
+                bleItems.addAll(items);
+                refreshDeviceDialog();
+            }
+
+            @Override
+            public void onScanFinished(String error) {
+                if (binding == null) return;
+                refreshDeviceDialog();
+                if (error != null && !error.isEmpty() && isAdded()) {
+                    Toast.makeText(requireContext(), getString(R.string.ble_scan_error, error), Toast.LENGTH_LONG).show();
+                }
+            }
+        });
+    }
+
+    private String safeDeviceName(BluetoothDevice device) {
+        try {
+            String name = device.getName();
+            return name == null || name.trim().isEmpty() ? getString(R.string.device_unnamed) : name.trim();
+        } catch (SecurityException e) {
+            return getString(R.string.device_unnamed);
+        }
+    }
+
+    private void loadBondedDevices() {
+        bondedDevices.clear();
+        BluetoothAdapter adapter = getAdapter();
+        boolean canList = adapter != null && adapter.isEnabled()
+                && (Build.VERSION.SDK_INT < 31 || hasPermission(Manifest.permission.BLUETOOTH_CONNECT));
+        if (canList) {
+            try {
+                Set<BluetoothDevice> bonded = adapter.getBondedDevices();
+                if (bonded != null) bondedDevices.addAll(bonded);
+            } catch (SecurityException ignored) {
+                // sin permiso no se listan los emparejados
+            }
+        }
+        refreshDeviceDialog();
+    }
+
+    private void openBluetoothSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
+            Toast.makeText(requireContext(), R.string.spp_pair_opened, Toast.LENGTH_LONG).show();
+        } catch (Exception e) {
+            Toast.makeText(requireContext(), "No se pudieron abrir los Ajustes de Bluetooth", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     // Permisos y conexión
     // ------------------------------------------------------------------
 
@@ -457,9 +661,7 @@ public class ConnectionFragment extends Fragment {
     }
 
     private void requestConnect() {
-        String type = selectedSourceType();
-        AppPrefs.setSourceType(requireContext(), type);
-        saveTcpConfig();
+        String type = AppPrefs.getSourceType(requireContext());
         List<String> essential = new ArrayList<>();
         List<String> optional = new ArrayList<>();
         if (Build.VERSION.SDK_INT >= 33) optional.add(Manifest.permission.POST_NOTIFICATIONS);
@@ -474,8 +676,9 @@ public class ConnectionFragment extends Fragment {
         requestPermissionsThen(ACT_CONNECT, essential, optional);
     }
 
+    /** Pide los permisos que falten y abre la ventana de búsqueda de equipos. */
     private void requestBleScan() {
-        if (bleScanner.isScanning()) return;
+        if (deviceDialog != null) return;
         List<String> essential = new ArrayList<>();
         if (Build.VERSION.SDK_INT >= 31) {
             essential.add(Manifest.permission.BLUETOOTH_SCAN);
@@ -487,20 +690,19 @@ public class ConnectionFragment extends Fragment {
         requestPermissionsThen(ACT_SCAN, essential, new ArrayList<>());
     }
 
-    /** Llamado desde MainActivity al abrir la app sin tracker configurado: inicia el escaneo manual. */
+    /** Llamado desde MainActivity al abrir la app sin tracker configurado: busca equipos. */
     public void startManualTrackerSetup() {
         if (binding == null || !isAdded()) return;
         requestBleScan();
     }
 
     /**
-     * Si el intento de conexión acaba en error (el tracker no está a la vista, no responde o no
-     * hay ninguno elegido), se abre la lista de dispositivos y se deja muestreando hasta que el
-     * usuario elija uno o pulse Cancelar. Solo se ofrece una vez por fallo, para no reabrir la
-     * ventana una y otra vez con la reconexión automática.
+     * Si el intento de conexión acaba en error (el tracker no está a la vista o no responde),
+     * se pone a buscar equipos para que el usuario elija otro. Solo una vez por fallo, para no
+     * reiniciar la búsqueda con cada reintento de la reconexión automática.
      */
-    private void offerDeviceListAfterFailure() {
-        if (scanOfferedForError || scanDialog != null || bleScanner.isScanning()) return;
+    private void searchDevicesAfterFailure() {
+        if (scanOfferedForError || deviceDialog != null) return;
         if (binding == null || !isAdded() || isHidden()) return;
         // Con TCP el problema es la dirección, no el equipo: ahí no tiene sentido escanear.
         String type = AppPrefs.getSourceType(requireContext());
@@ -524,20 +726,21 @@ public class ConnectionFragment extends Fragment {
         permissionLauncher.launch(needed.toArray(new String[0]));
     }
 
+    /** Al abrir la pantalla se piden los permisos necesarios para listar los emparejados. */
     private void maybeRequestSppListPermission() {
         if (binding == null || !isAdded()) return;
-        if (!AppPrefs.SOURCE_SPP.equals(selectedSourceType())) return;
         if (Build.VERSION.SDK_INT < 31) {
             loadBondedDevices();
             return;
         }
-        if (!hasPermission(Manifest.permission.BLUETOOTH_CONNECT) && !sppPermissionRequested) {
-            sppPermissionRequested = true;
-            requestPermissionsThen(ACT_REFRESH_DEVICES,
-                    java.util.Collections.singletonList(Manifest.permission.BLUETOOTH_CONNECT), new ArrayList<>());
-        } else {
+        if (hasPermission(Manifest.permission.BLUETOOTH_CONNECT)) {
             loadBondedDevices();
+            return;
         }
+        if (sppPermissionRequested) return;
+        sppPermissionRequested = true;
+        requestPermissionsThen(ACT_REFRESH_DEVICES,
+                java.util.Collections.singletonList(Manifest.permission.BLUETOOTH_CONNECT), new ArrayList<>());
     }
 
     private void continuePendingAction(int action) {
@@ -547,9 +750,7 @@ public class ConnectionFragment extends Fragment {
                 loadBondedDevices();
                 break;
             case ACT_CONNECT: {
-                String type = selectedSourceType();
-                AppPrefs.setSourceType(requireContext(), type);
-                saveTcpConfig();
+                String type = AppPrefs.getSourceType(requireContext());
                 if (AppPrefs.SOURCE_SPP.equals(type) || AppPrefs.SOURCE_BLE.equals(type)) {
                     BluetoothAdapter adapter = getAdapter();
                     if (adapter == null) {
@@ -584,7 +785,8 @@ public class ConnectionFragment extends Fragment {
                     Toast.makeText(requireContext(), R.string.location_services_hint, Toast.LENGTH_LONG).show();
                     return;
                 }
-                startBleScan();
+                loadBondedDevices();
+                showDeviceDialog();
                 break;
             }
             default:
@@ -595,260 +797,37 @@ public class ConnectionFragment extends Fragment {
     private boolean isLocationServiceEnabled() {
         LocationManager lm = (LocationManager) requireContext().getSystemService(Context.LOCATION_SERVICE);
         if (lm == null) return false;
-        try {
-            return lm.isProviderEnabled(LocationManager.GPS_PROVIDER) || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
-        } catch (Exception e) {
-            return false;
-        }
+        return lm.isProviderEnabled(LocationManager.GPS_PROVIDER)
+                || lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
     }
 
     private void promptEnableBluetooth(int action) {
-        actionAfterEnable = action;
         new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.bluetooth_enable_title)
                 .setMessage(R.string.bluetooth_enable_message)
-                .setNegativeButton(R.string.btn_cancel, (d, w) -> actionAfterEnable = ACT_NONE)
+                .setNegativeButton(R.string.btn_cancel, null)
                 .setPositiveButton(R.string.bluetooth_enable_confirm, (d, w) -> {
-                    try {
-                        bluetoothEnableLauncher.launch(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE));
-                    } catch (Exception e) {
-                        actionAfterEnable = ACT_NONE;
-                        Toast.makeText(requireContext(), "No se pudo activar el Bluetooth", Toast.LENGTH_SHORT).show();
-                    }
+                    actionAfterEnable = action;
+                    bluetoothEnableLauncher.launch(new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE));
                 })
                 .show();
     }
 
-    // ------------------------------------------------------------------
-    // Bluetooth SPP
-    // ------------------------------------------------------------------
-
-    private String safeDeviceName(BluetoothDevice device) {
-        try {
-            String name = device.getName();
-            return name == null || name.trim().isEmpty() ? "Tracker" : name.trim();
-        } catch (SecurityException e) {
-            return "Tracker";
-        }
-    }
-
-    private void loadBondedDevices() {
+    private void saveTcpConfig() {
         if (binding == null) return;
-        bondedDevices.clear();
-        BluetoothAdapter adapter = getAdapter();
-        boolean canList = adapter != null && adapter.isEnabled()
-                && (Build.VERSION.SDK_INT < 31 || hasPermission(Manifest.permission.BLUETOOTH_CONNECT));
-        if (canList) {
-            try {
-                Set<BluetoothDevice> bonded = adapter.getBondedDevices();
-                if (bonded != null) bondedDevices.addAll(bonded);
-            } catch (SecurityException ignored) {
-                canList = false;
-            }
-        }
-        List<String> labels = new ArrayList<>();
-        if (bondedDevices.isEmpty()) {
-            labels.add(getString(canList ? R.string.spp_none : R.string.spp_permission_hint));
-        } else {
-            labels.add(getString(R.string.spp_select_hint));
-            for (BluetoothDevice d : bondedDevices) {
-                labels.add(safeDeviceName(d) + " · " + d.getAddress());
-            }
-        }
-        updatingSpinner = true;
-        ArrayAdapter<String> spinnerAdapter = new ArrayAdapter<>(requireContext(), android.R.layout.simple_spinner_item, labels);
-        spinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        binding.sppSpinner.setAdapter(spinnerAdapter);
-        String savedMac = AppPrefs.getSppMac(requireContext());
-        int selection = 0;
-        if (savedMac != null && !savedMac.isEmpty()) {
-            for (int i = 0; i < bondedDevices.size(); i++) {
-                if (savedMac.equalsIgnoreCase(bondedDevices.get(i).getAddress())) {
-                    selection = i + 1;
-                    break;
-                }
-            }
-        }
-        if (selection > 0) binding.sppSpinner.setSelection(selection, false);
-        updatingSpinner = false;
-    }
-
-    private void openBluetoothSettings() {
+        String host = binding.tcpHost.getText().toString().trim();
+        int port;
         try {
-            startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS));
-            Toast.makeText(requireContext(), R.string.spp_pair_opened, Toast.LENGTH_LONG).show();
-        } catch (Exception e) {
-            Toast.makeText(requireContext(), "No se pudieron abrir los Ajustes de Bluetooth", Toast.LENGTH_SHORT).show();
+            port = Integer.parseInt(binding.tcpPort.getText().toString().trim());
+        } catch (NumberFormatException ignored) {
+            // se guarda 0 para que la validación avise al conectar
+            port = 0;
         }
+        AppPrefs.setTcp(requireContext(), host, port);
     }
 
     // ------------------------------------------------------------------
-    // Bluetooth LE
-    // ------------------------------------------------------------------
-
-    private void startBleScan() {
-        if (binding == null) return;
-        if (bleScanner.isScanning()) return;
-        scanItems.clear();
-        scanLabels.clear();
-        // Los trackers ya conectados antes y visibles ahora van los primeros y en negrita.
-        final Set<String> known = AppPrefs.getKnownBleTrackers(requireContext());
-        scanAdapter = new ArrayAdapter<String>(requireContext(), android.R.layout.simple_list_item_1, scanLabels) {
-            @Override
-            public View getView(int position, View convertView, android.view.ViewGroup parent) {
-                View v = super.getView(position, convertView, parent);
-                if (v instanceof android.widget.TextView && position < scanItems.size()) {
-                    boolean isKnown = known.contains(scanItems.get(position).address.toUpperCase(java.util.Locale.ROOT));
-                    ((android.widget.TextView) v).setTypeface(null, isKnown
-                            ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-                }
-                return v;
-            }
-        };
-        AlertDialog.Builder builder = new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.ble_scan_title_progress)
-                .setAdapter(scanAdapter, (d, which) -> {
-                    if (which >= 0 && which < scanItems.size()) {
-                        BleScanner.Item item = scanItems.get(which);
-                        if (scanDialog != null) scanDialog.dismiss();
-                        promptTrackerConfig(item);
-                    }
-                })
-                .setNegativeButton(R.string.btn_cancel, null);
-        scanDialog = builder.create();
-        scanDialog.setOnDismissListener(d -> {
-            scanDialog = null;
-            if (bleScanner.isScanning()) bleScanner.stop();
-            if (binding != null) {
-                binding.btnBleScan.setEnabled(true);
-                binding.btnBleScan.setText(R.string.btn_ble_scan);
-            }
-        });
-        scanDialog.show();
-        binding.btnBleScan.setEnabled(false);
-        binding.btnBleScan.setText(R.string.ble_scanning);
-
-        // Escaneo continuo: la lista se va refrescando mientras la ventana esté abierta y solo
-        // se detiene al pulsar Cancelar (o al elegir un equipo).
-        bleScanner.startContinuous(new BleScanner.Listener() {
-            @Override
-            public void onScanResults(List<BleScanner.Item> items) {
-                if (binding == null) return;
-                scanItems.clear();
-                scanItems.addAll(items);
-                scanItems.sort((a, b) -> Boolean.compare(
-                        known.contains(b.address.toUpperCase(java.util.Locale.ROOT)),
-                        known.contains(a.address.toUpperCase(java.util.Locale.ROOT))));
-                scanLabels.clear();
-                for (BleScanner.Item item : scanItems) scanLabels.add(item.display());
-                if (scanAdapter != null) scanAdapter.notifyDataSetChanged();
-                if (scanDialog != null) {
-                    // Sigue buscando aunque ya haya resultados: el título lo deja claro.
-                    scanDialog.setTitle(items.isEmpty()
-                            ? R.string.ble_scan_title_progress : R.string.ble_scan_title_searching);
-                }
-            }
-
-            @Override
-            public void onScanFinished(String error) {
-                if (binding == null) return;
-                binding.btnBleScan.setEnabled(true);
-                binding.btnBleScan.setText(R.string.btn_ble_scan);
-                if (scanDialog != null) {
-                    if (error != null && !error.isEmpty()) {
-                        scanDialog.dismiss();
-                        if (isAdded()) {
-                            Toast.makeText(requireContext(), getString(R.string.ble_scan_error, error), Toast.LENGTH_LONG).show();
-                        }
-                    } else if (scanItems.isEmpty()) {
-                        scanDialog.setTitle(R.string.ble_scan_none);
-                    } else {
-                        scanDialog.setTitle(R.string.ble_scan_title);
-                    }
-                } else if (error != null && !error.isEmpty() && isAdded()) {
-                    Toast.makeText(requireContext(), getString(R.string.ble_scan_error, error), Toast.LENGTH_LONG).show();
-                }
-            }
-        });
-    }
-
-    /** Tras elegir un dispositivo BLE, pide indicativo y SSID y los guarda para ese equipo. */
-    void promptTrackerConfig(BleScanner.Item item) {
-        if (binding == null || !isAdded()) return;
-        Context ctx = requireContext();
-        // Si ya tiene indicativo guardado, no se vuelve a pedir: se conecta directamente.
-        String saved = AppPrefs.getOwnCallsign(ctx, item.address);
-        if (saved != null && !saved.trim().isEmpty()) {
-            String name = item.name == null ? "" : item.name.trim();
-            AppPrefs.setBleDevice(ctx, item.address, name);
-            AppPrefs.setSourceType(ctx, AppPrefs.SOURCE_BLE);
-            syncSourceFromPrefs();
-            updateBleSelected();
-            autoLeaveArmed = true;
-            requestConnect();
-            return;
-        }
-        View view = getLayoutInflater().inflate(R.layout.dialog_tracker_config, null);
-        EditText callsignInput = view.findViewById(R.id.et_callsign);
-        EditText ssidInput = view.findViewById(R.id.et_ssid);
-
-        // Rellenar con lo que ya hubiera guardado para ese dispositivo
-        String existing = AppPrefs.getOwnCallsign(ctx, item.address);
-        String existingSsid = AppPrefs.getTrackerSsid(ctx, item.address);
-        if (existing != null && !existing.isEmpty()) {
-            int dash = existing.indexOf('-');
-            if (dash > 0) {
-                callsignInput.setText(existing.substring(0, dash));
-                if (existingSsid == null || existingSsid.isEmpty() || "0".equals(existingSsid)) {
-                    ssidInput.setText(existing.substring(dash + 1));
-                }
-            } else {
-                callsignInput.setText(existing);
-            }
-        }
-        if (existingSsid != null && !existingSsid.isEmpty() && !"0".equals(existingSsid)) {
-            ssidInput.setText(existingSsid);
-        }
-
-        String savedName = item.name == null ? "" : item.name.trim();
-        String deviceLabel = savedName.isEmpty() ? item.address : savedName;
-        AlertDialog dialog = new MaterialAlertDialogBuilder(ctx)
-                .setTitle(R.string.tracker_config_title)
-                .setMessage(getString(R.string.tracker_config_message, deviceLabel))
-                .setView(view)
-                .setNegativeButton(R.string.btn_cancel, null)
-                .setPositiveButton(R.string.btn_accept, null)
-                .create();
-        // Se guarda para poder cerrarlo si la pantalla desaparece con el diálogo abierto.
-        configDialog = dialog;
-        dialog.setOnDismissListener(d -> configDialog = null);
-        dialog.setOnShowListener(d -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-            String base = callsignInput.getText().toString().trim().toUpperCase(Locale.ROOT);
-            String ssid = ssidInput.getText().toString().trim();
-            if (base.isEmpty()) {
-                Toast.makeText(ctx, R.string.tracker_callsign_required, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            String full = base;
-            if (!base.contains("-") && !ssid.isEmpty() && !"0".equals(ssid)) {
-                full = base + "-" + ssid;
-            }
-            AppPrefs.setBleDevice(ctx, item.address, savedName);
-            AppPrefs.setSourceType(ctx, AppPrefs.SOURCE_BLE);
-            AppPrefs.setOwnCallsign(ctx, item.address, full, AppPrefs.CALL_FROM_MANUAL);
-            AppPrefs.setTrackerSsid(ctx, item.address, ssid.isEmpty() ? "0" : ssid);
-            syncSourceFromPrefs();
-            updateBleSelected();
-            Toast.makeText(ctx, R.string.tracker_saved, Toast.LENGTH_SHORT).show();
-            dialog.dismiss();
-            autoLeaveArmed = true;
-            requestConnect();
-        }));
-        dialog.show();
-    }
-
-    // ------------------------------------------------------------------
-    // Borrado de datos
+    // Datos
     // ------------------------------------------------------------------
 
     private void confirmClearAll() {
@@ -864,13 +843,25 @@ public class ConnectionFragment extends Fragment {
                 .show();
     }
 
+    /**
+     * Conecta con un tracker elegido en el selector de inicio: tampoco se pide nada, la app
+     * aprende su indicativo en cuanto el equipo transmita o informe de su estado.
+     */
+    void promptTrackerConfig(BleScanner.Item item) {
+        if (binding == null || !isAdded()) return;
+        Row row = new Row();
+        row.mac = item.address.toUpperCase(Locale.ROOT);
+        row.name = item.name == null || item.name.trim().isEmpty()
+                ? getString(R.string.device_unnamed) : item.name.trim();
+        row.bleItem = item;
+        connectToRow(row);
+    }
+
     public void onTabShown() {
         if (binding == null) return;
-        syncSourceFromPrefs();
         updateStatus(controller.getSnapshot());
-        updateLog();
+        if (logVisible) updateLog();
         maybeRequestSppListPermission();
-        if (AppPrefs.SOURCE_BLE.equals(selectedSourceType())) updateBleSelected();
     }
 
     private final Handler gpsHandler = new Handler(Looper.getMainLooper());
@@ -889,9 +880,8 @@ public class ConnectionFragment extends Fragment {
         controller.addListener(controllerListener);
         repository.addListener(repositoryListener);
         if (binding != null) {
-            syncSourceFromPrefs();
             updateStatus(controller.getSnapshot());
-            updateLog();
+            if (logVisible) updateLog();
             loadBondedDevices();
         }
     }
@@ -903,6 +893,7 @@ public class ConnectionFragment extends Fragment {
         if (hidden) {
             stopAutoLeave();
             autoLeaveArmed = false;
+            if (bleScanner.isScanning()) bleScanner.stop();
         }
     }
 
@@ -914,25 +905,17 @@ public class ConnectionFragment extends Fragment {
         autoLeaveArmed = false;
         controller.removeListener(controllerListener);
         repository.removeListener(repositoryListener);
+        // La búsqueda consume batería: no sigue con la pantalla en segundo plano.
         if (bleScanner.isScanning()) bleScanner.stop();
-        if (scanDialog != null) scanDialog.dismiss();
-        if (binding != null) {
-            binding.btnBleScan.setEnabled(true);
-            binding.btnBleScan.setText(R.string.btn_ble_scan);
-        }
     }
 
     @Override
     public void onDestroyView() {
         super.onDestroyView();
         bleScanner.stop();
-        if (scanDialog != null) {
-            scanDialog.dismiss();
-            scanDialog = null;
-        }
-        if (configDialog != null) {
-            configDialog.dismiss();
-            configDialog = null;
+        if (callsignDialog != null) {
+            callsignDialog.dismiss();
+            callsignDialog = null;
         }
         binding = null;
     }

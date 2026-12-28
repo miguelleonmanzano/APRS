@@ -93,6 +93,49 @@ public final class UiUtils {
         return new BitmapDrawable(ctx.getResources(), bitmap);
     }
 
+    /**
+     * Botón «TX baliza»: transmite una baliza de posición y dice en pantalla qué ha pasado.
+     * Se usa igual desde el mapa, Navegar y Rastreo.
+     */
+    public static void sendBeacon(Context ctx) {
+        es.aprsnavigator.app.service.ConnectionController controller =
+                ((es.aprsnavigator.app.AprsApp) ctx.getApplicationContext()).getConnectionController();
+        es.aprsnavigator.app.service.ConnectionController.BeaconResult result = controller.sendBeaconNow();
+        int msg;
+        switch (result) {
+            case SENT:
+                android.widget.Toast.makeText(ctx, ctx.getString(R.string.beacon_sent,
+                        controller.getOwnCallsign()), android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            case NO_TRANSPORT:
+                msg = R.string.beacon_failed_no_tx;
+                break;
+            case NO_CALLSIGN:
+                msg = R.string.beacon_failed_no_call;
+                break;
+            case NO_POSITION:
+                msg = R.string.beacon_failed_no_position;
+                break;
+            default:
+                msg = R.string.beacon_failed;
+                break;
+        }
+        android.widget.Toast.makeText(ctx, msg, android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    /**
+     * Calidad de la señal en palabras. Los dBm no le dicen nada a casi nadie y en la lista de
+     * equipos lo único que importa es si está cerca o lejos.
+     */
+    public static String signalLabel(Context ctx, int rssi) {
+        int res;
+        if (rssi >= -65) res = R.string.signal_very_good;
+        else if (rssi >= -80) res = R.string.signal_good;
+        else if (rssi >= -92) res = R.string.signal_weak;
+        else res = R.string.signal_very_weak;
+        return ctx.getString(res);
+    }
+
     /** Texto legible del origen del indicativo propio (estado, tramas, GATT, nombre o deducción). */
     public static String ownCallsignSourceLabel(Context ctx, String source) {
         if (AppPrefs.CALL_FROM_MANUAL.equals(source)) return ctx.getString(R.string.own_src_manual);

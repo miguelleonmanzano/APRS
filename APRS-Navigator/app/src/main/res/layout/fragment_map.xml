@@ -90,6 +90,25 @@
                 android:padding="10dp"
                 android:src="@drawable/ic_volume_up"
                 app:tint="@color/primary" />
+
+            <View
+                android:layout_width="26dp"
+                android:layout_height="1dp"
+                android:layout_gravity="center_horizontal"
+                android:background="@color/outline_variant" />
+
+            <!-- Transmite una baliza de posición con nuestro indicativo. -->
+            <TextView
+                android:id="@+id/btn_beacon"
+                android:layout_width="46dp"
+                android:layout_height="42dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/btn_beacon_desc"
+                android:gravity="center"
+                android:text="@string/btn_beacon"
+                android:textColor="@color/primary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 
@@ -189,7 +208,7 @@
                     app:iconPadding="2dp" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btn_menu_messages"
+                    android:id="@+id/btn_menu_traffic"
                     style="@style/Widget.Aprs.Button.Tonal"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
@@ -199,8 +218,8 @@
                     android:paddingEnd="4dp"
                     android:paddingTop="10dp"
                     android:paddingBottom="8dp"
-                    android:text="@string/tab_messages"
-                    app:icon="@drawable/ic_chat"
+                    android:text="@string/tab_nodes"
+                    app:icon="@drawable/ic_traffic"
                     app:iconGravity="top"
                     app:iconPadding="2dp" />
             </LinearLayout>

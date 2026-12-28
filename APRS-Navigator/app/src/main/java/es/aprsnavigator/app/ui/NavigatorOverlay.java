@@ -27,7 +27,7 @@ import es.aprsnavigator.app.model.AprsPosition;
 
 /**
  * Capa del navegador propio: ruta recorrida por nuestro nodo con el sentido del avance,
- * punto de inicio, flecha orientada en la dirección de marcha (calculada con la última
+ * punto de inicio, flecha orientada en la direcciÃ³n de marcha (calculada con la Ãºltima
  * trayectoria) y etiqueta con el indicativo y su rumbo.
  */
 public class NavigatorOverlay extends Overlay {
@@ -58,7 +58,6 @@ public class NavigatorOverlay extends Overlay {
     private final Paint timePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private AprsNode node;
-    private final OwnGlow ownGlow;
     private boolean own;
     private List<AprsPosition> path = new ArrayList<>();
     private TrackGeometry.Heading heading;
@@ -66,7 +65,6 @@ public class NavigatorOverlay extends Overlay {
     public NavigatorOverlay(Context context) {
         this.context = context.getApplicationContext();
         density = context.getResources().getDisplayMetrics().density;
-        ownGlow = new OwnGlow(density);
         colorPrimary = ContextCompat.getColor(context, R.color.primary);
         colorTracker = ContextCompat.getColor(context, R.color.role_tracker);
         colorOnSurface = ContextCompat.getColor(context, R.color.on_surface);
@@ -133,7 +131,7 @@ public class NavigatorOverlay extends Overlay {
         this.heading = heading;
     }
 
-    /** true si el nodo seguido es la estación conectada. */
+    /** true si el nodo seguido es la estaciÃ³n conectada. */
     public void setOwn(boolean own) {
         this.own = own;
     }
@@ -181,7 +179,7 @@ public class NavigatorOverlay extends Overlay {
         drawDirectionChevrons(canvas, points);
     }
 
-    /** Chevrones pequeños para que el sentido del recorrido se lea en toda la ruta. */
+    /** Chevrones pequeÃ±os para que el sentido del recorrido se lea en toda la ruta. */
     private void drawDirectionChevrons(Canvas canvas, List<Point> points) {
         float step = dp(CHEVRON_STEP_DP);
         float accumulated = 0f;
@@ -217,7 +215,7 @@ public class NavigatorOverlay extends Overlay {
         canvas.drawCircle(p.x, p.y, dp(6f), startStroke);
     }
 
-    /** Flecha de avance: norte con rumbo desconocido, girada según la trayectoria. */
+    /** Flecha de avance: norte con rumbo desconocido, girada segÃºn la trayectoria. */
     private void drawArrow(Canvas canvas, float x, float y) {
         float s = dp(11f);
         Path arrow = new Path();
@@ -239,11 +237,11 @@ public class NavigatorOverlay extends Overlay {
         String title = node.callsign;
         StringBuilder second = new StringBuilder(UiUtils.formatLastPacketTime(context, node.lastSeen, now));
         if (heading != null) {
-            second.append(" · ").append((int) Math.round(heading.degrees) % 360)
-                    .append("° ").append(GeoUtils.compassPoint(heading.degrees));
+            second.append(" Â· ").append((int) Math.round(heading.degrees) % 360)
+                    .append("Â° ").append(GeoUtils.compassPoint(heading.degrees));
         }
         if (node.speedKnots != null) {
-            second.append(" · ").append(UiUtils.speedKmh(node.speedKnots)).append(" km/h");
+            second.append(" Â· ").append(UiUtils.speedKmh(node.speedKnots)).append(" km/h");
         }
         Paint.FontMetrics fm1 = titlePaint.getFontMetrics();
         Paint.FontMetrics fm2 = timePaint.getFontMetrics();

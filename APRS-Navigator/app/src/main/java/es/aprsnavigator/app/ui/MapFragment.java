@@ -35,8 +35,10 @@ import org.osmdroid.views.MapView;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 import es.aprsnavigator.app.AprsApp;
 import es.aprsnavigator.app.data.MessageRepository;
@@ -90,6 +92,13 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
     private boolean refreshScheduled;
     private boolean autoFollowPaused;
     private String autoFollowCallsign;
+    /**
+     * true cuando el usuario ha elegido el zoom (pellizco, arrastre o botones + / −). Mientras
+     * sea así no se hace autozoom al aparecer estaciones nuevas; «Centrar» lo borra.
+     */
+    private boolean userZoomed;
+    /** Estaciones que ya están encuadradas: solo una nueva dispara el autozoom. */
+    private final Set<String> fittedStations = new HashSet<>();
     /** Última posición encuadrada al seguir una estación. */
     private String framedPosition = "";
     private float touchDownX;
@@ -205,6 +214,11 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         // Al arrastrar el mapa se pausa el seguimiento automático.
         mapView.setOnTouchListener((v, event) -> {
             int action = event.getActionMasked();
+            // Pellizco: dos dedos sobre el mapa es elegir zoom a mano.
+            if (action == MotionEvent.ACTION_POINTER_DOWN
+                    || (action == MotionEvent.ACTION_MOVE && event.getPointerCount() > 1)) {
+                userZoomed = true;
+            }
             if (action == MotionEvent.ACTION_MOVE) {
                 // Solo un arrastre real (no el temblor de un toque ni el pellizco) libera el mapa.
                 int slop = android.view.ViewConfiguration.get(ctx).getScaledTouchSlop();
@@ -252,8 +266,14 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
     // ------------------------------------------------------------------
 
     private void setupButtons() {
-        binding.btnZoomIn.setOnClickListener(v -> mapView.getController().zoomIn());
-        binding.btnZoomOut.setOnClickListener(v -> mapView.getController().zoomOut());
+        binding.btnZoomIn.setOnClickListener(v -> {
+            userZoomed = true;
+            mapView.getController().zoomIn();
+        });
+        binding.btnZoomOut.setOnClickListener(v -> {
+            userZoomed = true;
+            mapView.getController().zoomOut();
+        });
         binding.btnCenter.setOnClickListener(v -> onCenterClicked());
         binding.btnCloseNode.setOnClickListener(v -> clearSelection());
         binding.btnFollow.setOnClickListener(v -> toggleFollow());
@@ -265,8 +285,9 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         binding.btnMenuMore.setOnClickListener(this::showMainMenu);
         binding.btnMenuNavigate.setOnClickListener(v -> openNavigator());
         binding.btnMenuGo.setOnClickListener(v -> chooseDestination());
-        binding.btnMenuMessages.setOnClickListener(
-                v -> ((MainActivity) requireActivity()).openTab(R.id.nav_messages));
+        binding.btnMenuTraffic.setOnClickListener(
+                v -> ((MainActivity) requireActivity()).openTrafficSection());
+        binding.btnBeacon.setOnClickListener(v -> UiUtils.sendBeacon(requireContext()));
         binding.gpsIndicators.setOnAprsClickListener(v -> onTrackerGpsClicked());
         binding.gpsIndicators.setOnBluetoothClickListener(v -> openConnectionTab());
         binding.gpsIndicators.setOnMobileClickListener(v -> onMobileGpsClicked());
@@ -332,8 +353,8 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
     private void updateUnreadCount() {
         if (binding == null) return;
         int unread = messageRepository.unreadCount();
-        binding.btnMenuMessages.setText(unread == 0 ? getString(R.string.tab_messages)
-                : getString(R.string.menu_messages_unread, unread));
+        binding.btnMenuTraffic.setText(unread == 0 ? getString(R.string.tab_nodes)
+                : getString(R.string.menu_traffic_unread, unread));
     }
 
     /** «Rastreo» desde el menú: primero se elige la estación de destino. */
@@ -613,6 +634,8 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
 
     private void onCenterClicked() {
         autoFollowPaused = false;
+        // Centrar devuelve el control del zoom al mapa: vuelve a poder hacer autozoom.
+        userZoomed = false;
         if (selectedNode != null) {
             if (selectedNode.isPositioned()) {
                 followSelected = true;
@@ -637,6 +660,7 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
 
     private void onUserMovedMap() {
         autoFollowPaused = true;
+        userZoomed = true;
         if (followSelected) {
             followSelected = false;
             updateFollowButton();
@@ -687,6 +711,7 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
             }
         } else {
             nodeOverlay.setSelected(null, emptyTrack);
+            maybeFitStations(positioned);
             maybeAutoFollow();
         }
 
@@ -701,6 +726,37 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         if (callsign == null || callsign.isEmpty()) return null;
         AprsNode node = repository.getNode(callsign);
         return node != null && node.isPositioned() ? node : null;
+    }
+
+    /**
+     * Autozoom: cuando aparece una estación con posición que no estaba encuadrada, se encuadran
+     * todas las visibles y se deja de seguir nuestra estación. No se hace si el usuario ya ha
+     * elegido el zoom; las estaciones que desaparecen no disparan nada.
+     */
+    private void maybeFitStations(List<AprsNode> positioned) {
+        if (mapView == null || !mapView.isLayoutOccurred() || userZoomed || selectedCallsign != null) {
+            return;
+        }
+        Set<String> current = new HashSet<>();
+        double minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+        for (AprsNode node : positioned) {
+            if (!node.isPositioned()) continue;
+            current.add(node.callsign);
+            minLat = Math.min(minLat, node.lat);
+            maxLat = Math.max(maxLat, node.lat);
+            minLon = Math.min(minLon, node.lon);
+            maxLon = Math.max(maxLon, node.lon);
+        }
+        if (current.isEmpty() || fittedStations.containsAll(current)) return;
+        fittedStations.addAll(current);
+        // Ya no se sigue a nuestra estación: el encuadre manda hasta que el usuario pida Centrar.
+        autoFollowPaused = true;
+        if (current.size() == 1 || (maxLat - minLat < 1e-5 && maxLon - minLon < 1e-5)) {
+            moveTo(minLat, minLon, UiUtils.followZoom(mapView, minLat));
+        } else {
+            BoundingBox box = new BoundingBox(maxLat, maxLon, minLat, minLon);
+            mapView.zoomToBoundingBox(box, false, UiUtils.dp(requireContext(), 32));
+        }
     }
 
     private void maybeAutoFollow() {

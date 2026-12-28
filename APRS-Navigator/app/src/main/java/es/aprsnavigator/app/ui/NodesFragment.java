@@ -24,12 +24,27 @@ import es.aprsnavigator.app.data.ProvinceCatalog;
 import es.aprsnavigator.app.databinding.FragmentNodesBinding;
 import es.aprsnavigator.app.model.AprsNode;
 import es.aprsnavigator.app.model.NodeRole;
+import es.aprsnavigator.app.model.PacketLog;
 
-/** Lista de todos los nodos descubiertos con filtros por rol y texto. */
+/**
+ * Tráfico APRS en dos vistas que se alternan con el conmutador de arriba:
+ *
+ * <ul>
+ *   <li><b>Estaciones</b>: los nodos descubiertos, con filtros por rol y texto.</li>
+ *   <li><b>Tramas</b>: el registro en vivo de lo que entra y sale, con TX o RX bien visible
+ *       y la ruta por la que pasó cada trama.</li>
+ * </ul>
+ */
 public class NodesFragment extends Fragment {
+    /** Cuántas tramas se enseñan como mucho; las más antiguas se van purgando de la base. */
+    private static final int PACKET_LIMIT = 400;
+
     private FragmentNodesBinding binding;
     private NodeRepository repository;
     private NodeAdapter adapter;
+    private PacketAdapter packetAdapter;
+    /** false = lista de estaciones; true = registro de tramas. */
+    private boolean showingPackets;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable refreshRunnable = this::refresh;
     private boolean refreshScheduled;
@@ -58,10 +73,22 @@ public class NodesFragment extends Fragment {
                 ((MainActivity) getActivity()).openNodeOnMap(node.callsign);
             }
         });
+        packetAdapter = new PacketAdapter(this::showPacketDetail);
         binding.nodesList.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.nodesList.setAdapter(adapter);
         binding.nodesMenu.setOnClickListener(v -> NodeFilterMenu.show(requireContext(), v, repository));
         binding.roleChips.setOnCheckedStateChangeListener((group, checkedIds) -> refresh());
+        binding.packetChips.setOnCheckedStateChangeListener((group, checkedIds) -> refresh());
+        binding.viewToggle.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
+            if (!isChecked) return;
+            showingPackets = checkedId == R.id.btn_view_packets;
+            binding.nodesList.setAdapter(showingPackets ? packetAdapter : adapter);
+            binding.roleChipsScroll.setVisibility(showingPackets ? View.GONE : View.VISIBLE);
+            binding.packetChipsScroll.setVisibility(showingPackets ? View.VISIBLE : View.GONE);
+            binding.nodesFilter.setHint(showingPackets
+                    ? R.string.packets_search_hint : R.string.nodes_search_hint);
+            refresh();
+        });
         binding.nodesFilter.addTextChangedListener(new TextWatcher() {
             @Override
             public void beforeTextChanged(CharSequence s, int start, int count, int after) {
@@ -89,6 +116,74 @@ public class NodesFragment extends Fragment {
     private void refresh() {
         refreshScheduled = false;
         if (binding == null || repository == null) return;
+        if (showingPackets) {
+            refreshPackets();
+            return;
+        }
+        refreshNodes();
+    }
+
+    // ------------------------------------------------------------------
+    // Registro de tramas
+    // ------------------------------------------------------------------
+
+    private void refreshPackets() {
+        List<PacketLog> all = repository.getRecentPackets(PACKET_LIMIT);
+        int tx = 0;
+        for (PacketLog p : all) if (p.tx) tx++;
+        binding.nodesSummary.setText(getString(R.string.packets_summary, all.size(), tx, all.size() - tx));
+
+        int chipId = binding.packetChips.getCheckedChipId();
+        String q = ProvinceCatalog.normalize(filter);
+        List<PacketLog> filtered = new ArrayList<>();
+        for (PacketLog p : all) {
+            if (chipId == R.id.chip_packets_tx && !p.tx) continue;
+            if (chipId == R.id.chip_packets_rx && p.tx) continue;
+            if (!q.isEmpty()) {
+                // Se busca también por la ruta: así se ve de un vistazo todo lo que pasó por un digi.
+                String haystack = p.source + " " + p.destination + " " + p.path + " " + p.usedDigis
+                        + " " + p.info;
+                if (!ProvinceCatalog.normalize(haystack).contains(q)) continue;
+            }
+            filtered.add(p);
+        }
+        packetAdapter.submit(filtered);
+
+        boolean empty = filtered.isEmpty();
+        binding.nodesEmpty.setVisibility(empty ? View.VISIBLE : View.GONE);
+        if (empty) {
+            binding.nodesEmptyTitle.setText(all.isEmpty()
+                    ? R.string.packets_empty_title : R.string.nodes_no_matches_title);
+            binding.nodesEmptyHint.setText(all.isEmpty()
+                    ? R.string.packets_empty_hint : R.string.nodes_no_matches_hint);
+        }
+    }
+
+    /** La trama completa, tal cual pasó por la radio. */
+    private void showPacketDetail(PacketLog p) {
+        if (!isAdded()) return;
+        String raw = p.raw == null || p.raw.trim().isEmpty() ? p.info : p.raw;
+        String text = PacketAdapter.kindLabel(requireContext(), p)
+                + "\n" + PacketAdapter.pathLabel(requireContext(), p)
+                + "\n\n" + (raw == null ? "" : raw.trim());
+        new com.google.android.material.dialog.MaterialAlertDialogBuilder(requireContext())
+                .setTitle(getString(R.string.packet_detail_title,
+                        getString(p.tx ? R.string.packet_tx : R.string.packet_rx), p.source))
+                .setMessage(text)
+                .setPositiveButton(R.string.btn_close, null)
+                .setNeutralButton(R.string.btn_see_on_map, p.hasPosition ? (d, w) -> {
+                    if (getActivity() instanceof MainActivity) {
+                        ((MainActivity) getActivity()).openNodeOnMap(p.source);
+                    }
+                } : null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------
+    // Lista de estaciones
+    // ------------------------------------------------------------------
+
+    private void refreshNodes() {
         List<AprsNode> all = repository.getAllNodes();
         int positioned = 0;
         for (AprsNode n : all) if (n.hasPosition) positioned++;

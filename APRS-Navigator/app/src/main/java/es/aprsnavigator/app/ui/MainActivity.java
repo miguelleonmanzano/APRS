@@ -21,6 +21,9 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
 
+import com.google.android.material.snackbar.Snackbar;
+import com.google.android.material.tabs.TabLayout;
+
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -103,6 +106,18 @@ public class MainActivity extends AppCompatActivity {
         if (!isFinishing() && !isDestroyed()) connectionFragment.promptTrackerConfig(item);
     }
 
+    /**
+     * Aviso de que la app ha conectado sola con el equipo de siempre. Es toda la interfaz que
+     * ve quien no tiene ninguna duda que resolver; «Cambiar» abre la lista de equipos.
+     */
+    void showConnectingBar(String deviceName) {
+        if (isFinishing() || isDestroyed()) return;
+        Snackbar.make(binding.getRoot(), getString(R.string.startup_connecting_bar, deviceName),
+                        Snackbar.LENGTH_LONG)
+                .setAction(R.string.btn_change, v -> StartupPicker.choose(this))
+                .show();
+    }
+
     private void showAutoConnectFailure() {
         if (isFinishing() || isDestroyed()) return;
         String reason = controller.consumeAutoConnectFailure();
@@ -148,6 +163,7 @@ public class MainActivity extends AppCompatActivity {
                 .commitNow();
 
         binding.btnBackMap.setOnClickListener(v -> openTab(R.id.nav_map));
+        setupTrafficTabs();
 
         openChatFrom(getIntent());
 
@@ -295,6 +311,7 @@ public class MainActivity extends AppCompatActivity {
             target = mapFragment;
         }
         currentTab = itemId;
+        updateTrafficTabs();
         if (target != active) {
             getSupportFragmentManager().beginTransaction().hide(active).show(target).commitNow();
             active = target;
@@ -311,10 +328,60 @@ public class MainActivity extends AppCompatActivity {
         boolean show = currentTab != R.id.nav_map
                 && !(currentTab == R.id.nav_messages && messagesFragment.isChatOpen());
         binding.btnBackMap.setVisibility(show ? View.VISIBLE : View.GONE);
+        updateTrafficTabs();
     }
 
     public void openTab(int itemId) {
         switchTab(itemId);
+    }
+
+    // ------------------------------------------------------------------
+    // Sección Tráfico: una pantalla con dos pestañas (Tráfico y Mensajes)
+    // ------------------------------------------------------------------
+
+    private static final int TAB_TRAFFIC = 0;
+    private static final int TAB_MESSAGES = 1;
+    private boolean updatingTrafficTabs;
+
+    /** Botón «Tráfico» de la barra del mapa y entrada del menú ☰. */
+    public void openTrafficSection() {
+        openTab(R.id.nav_nodes);
+    }
+
+    private void setupTrafficTabs() {
+        TabLayout tabs = binding.trafficTabs;
+        tabs.addTab(tabs.newTab().setText(R.string.tab_nodes));
+        tabs.addTab(tabs.newTab().setText(R.string.tab_messages));
+        tabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
+            @Override
+            public void onTabSelected(TabLayout.Tab tab) {
+                if (updatingTrafficTabs) return;
+                switchTab(tab.getPosition() == TAB_MESSAGES ? R.id.nav_messages : R.id.nav_nodes);
+            }
+
+            @Override
+            public void onTabUnselected(TabLayout.Tab tab) {
+            }
+
+            @Override
+            public void onTabReselected(TabLayout.Tab tab) {
+            }
+        });
+    }
+
+    /** Las pestañas solo se ven en Tráfico y Mensajes, y no con un chat abierto. */
+    private void updateTrafficTabs() {
+        boolean inSection = currentTab == R.id.nav_nodes || currentTab == R.id.nav_messages;
+        boolean chatOpen = currentTab == R.id.nav_messages && messagesFragment.isChatOpen();
+        binding.trafficTabs.setVisibility(inSection && !chatOpen ? View.VISIBLE : View.GONE);
+        if (!inSection) return;
+        int index = currentTab == R.id.nav_messages ? TAB_MESSAGES : TAB_TRAFFIC;
+        TabLayout.Tab tab = binding.trafficTabs.getTabAt(index);
+        if (tab != null && !tab.isSelected()) {
+            updatingTrafficTabs = true;
+            tab.select();
+            updatingTrafficTabs = false;
+        }
     }
 
     public void openConnectionTab() {

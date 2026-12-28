@@ -7,7 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper;
 /** Base de datos SQLite de nodos, historial de posiciones y paquetes recientes. */
 public class AprsDatabase extends SQLiteOpenHelper {
     public static final String DB_NAME = "aprs_nodes.db";
-    public static final int DB_VERSION = 3;
+    public static final int DB_VERSION = 4;
 
     public AprsDatabase(Context context) {
         super(context.getApplicationContext(), DB_NAME, null, DB_VERSION);
@@ -37,12 +37,38 @@ public class AprsDatabase extends SQLiteOpenHelper {
                 + "lat REAL NOT NULL, lon REAL NOT NULL,"
                 + "speed_knots REAL, course REAL, altitude_m REAL)");
         db.execSQL("CREATE INDEX idx_positions_call_ts ON positions(callsign, ts)");
+        createPackets(db);
+        createMessages(db);
+        createIndexes(db);
+    }
+
+    /**
+     * Registro de tramas. Guarda lo que hace falta para enseñarlas tal cual pasaron por la
+     * radio: si salieron o entraron, por dónde fueron y con qué señal llegaron.
+     */
+    private void createPackets(SQLiteDatabase db) {
         db.execSQL("CREATE TABLE packets ("
                 + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
                 + "ts INTEGER NOT NULL, source TEXT, raw TEXT, type TEXT, origin TEXT,"
-                + "has_position INTEGER, lat REAL, lon REAL)");
-        createMessages(db);
-        createIndexes(db);
+                + "has_position INTEGER, lat REAL, lon REAL,"
+                + "tx INTEGER NOT NULL DEFAULT 0,"
+                + "destination TEXT, path TEXT, used_digis TEXT, info TEXT,"
+                + "tx_kind TEXT, rssi REAL, snr REAL)");
+    }
+
+    /** Columnas añadidas en la versión 4 para el registro de tramas. */
+    private void upgradePackets(SQLiteDatabase db) {
+        String[] columns = {
+                "tx INTEGER NOT NULL DEFAULT 0", "destination TEXT", "path TEXT",
+                "used_digis TEXT", "info TEXT", "tx_kind TEXT", "rssi REAL", "snr REAL"
+        };
+        for (String column : columns) {
+            try {
+                db.execSQL("ALTER TABLE packets ADD COLUMN " + column);
+            } catch (android.database.SQLException ignored) {
+                // La columna ya existe: nada que hacer.
+            }
+        }
     }
 
     /**
@@ -70,6 +96,7 @@ public class AprsDatabase extends SQLiteOpenHelper {
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) createMessages(db);
         if (oldVersion < 3) createIndexes(db);
+        if (oldVersion < 4) upgradePackets(db);
     }
 
     /**

@@ -72,6 +72,13 @@ public interface Transport {
     default void requestStatus() {
     }
 
+    /**
+     * Fija el indicativo propio confirmado o corregido por el usuario. Manda sobre lo que la
+     * fuente haya aprendido por su cuenta y es el que se usa como origen de lo que se transmita.
+     */
+    default void applyOwnCallsign(String callsign, String source) {
+    }
+
     /** Transmite por radio una trama TNC2 tal cual (por ejemplo una baliza); false si la fuente no puede. */
     default boolean sendRawFrame(String tnc2) {
         return false;

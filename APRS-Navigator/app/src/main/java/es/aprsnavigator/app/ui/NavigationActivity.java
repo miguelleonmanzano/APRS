@@ -297,6 +297,7 @@ public class NavigationActivity extends AppCompatActivity {
             updateCenterButton();
             fitToPoints();
         });
+        binding.btnNavBeacon.setOnClickListener(v -> UiUtils.sendBeacon(this));
         binding.btnNavPermission.setOnClickListener(v -> requestLocationPermission());
         binding.navSummary.setOnClickListener(v -> {
             detailsOpen = !detailsOpen;

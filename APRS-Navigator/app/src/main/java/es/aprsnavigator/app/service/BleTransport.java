@@ -660,7 +660,23 @@ public class BleTransport implements Transport {
         }
     }
 
+    /**
+     * Indicativo puesto por el usuario (confirmación de una deducción o corrección a mano): se
+     * acepta sin discutir y pasa a ser el origen de las tramas que transmita la app.
+     */
+    @Override
+    public void applyOwnCallsign(String callsign, String source) {
+        if (callsign == null) return;
+        String clean = callsign.trim().toUpperCase(Locale.ROOT);
+        if (clean.isEmpty()) return;
+        boolean changed = !clean.equals(ownCallsign);
+        ownCallsign = clean;
+        ownCallsignSource = source == null || source.isEmpty() ? AppPrefs.CALL_FROM_MANUAL : source;
+        if (changed && callback != null) callback.onOwnCallsign(clean, ownCallsignSource);
+    }
+
     private static int rank(String source) {
+        if (AppPrefs.CALL_FROM_MANUAL.equals(source)) return 6;
         if (AppPrefs.CALL_FROM_STATUS.equals(source)) return 5;
         if (AppPrefs.CALL_FROM_TX.equals(source)) return 4;
         if (AppPrefs.CALL_FROM_GATT.equals(source)) return 3;

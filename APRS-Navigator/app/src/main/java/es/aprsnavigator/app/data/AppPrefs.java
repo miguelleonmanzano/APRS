@@ -32,6 +32,7 @@ public final class AppPrefs {
     static final String KEY_TRACKER_CALLSIGN_MAC = "tracker_callsign_mac";
     static final String KEY_TRACKER_CALLSIGN_FROM = "tracker_callsign_from";
     private static final String KEY_KNOWN_BLE = "known_ble";
+    private static final String KEY_ALWAYS_CONNECT = "always_connect";
     private static final String KNOWN_NAME_PREFIX = "known_name_";
     static final String OWN_CALL_PREFIX = "own_call_";
     private static final String OWN_CALL_FROM_PREFIX = "own_call_from_";
@@ -271,6 +272,18 @@ public final class AppPrefs {
             if (mac.matches("([0-9A-F]{2}:){5}[0-9A-F]{2}") && !mac.equals(spp)) known.add(mac);
         }
         return known;
+    }
+
+    /**
+     * true si el usuario pidió conectar siempre con su equipo al abrir la app. Entonces no se
+     * busca ni se pregunta nada: se va directo a él.
+     */
+    public static boolean isAlwaysConnect(Context c) {
+        return p(c).getBoolean(KEY_ALWAYS_CONNECT, false);
+    }
+
+    public static void setAlwaysConnect(Context c, boolean always) {
+        p(c).edit().putBoolean(KEY_ALWAYS_CONNECT, always).apply();
     }
 
     public static void addKnownBleTracker(Context c, String mac, String name) {

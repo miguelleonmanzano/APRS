@@ -24,8 +24,8 @@ import es.aprsnavigator.app.R;
 import es.aprsnavigator.app.model.AprsNode;
 
 /**
- * Capa de navegación: posición actual (azul, con rumbo si se conoce), destino APRS
- * con su última hora de trama, y línea de rumbo/dirección entre ambos.
+ * Capa de navegaciÃ³n: posiciÃ³n actual (azul, con rumbo si se conoce), destino APRS
+ * con su Ãºltima hora de trama, y lÃ­nea de rumbo/direcciÃ³n entre ambos.
  */
 public class NavigationOverlay extends Overlay {
     private final Context context;
@@ -54,12 +54,10 @@ public class NavigationOverlay extends Overlay {
     private AprsNode own;
     private List<GeoPoint> route = new ArrayList<>();
     private final Paint routePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final OwnGlow ownGlow;
 
     public NavigationOverlay(Context context) {
         this.context = context.getApplicationContext();
         density = context.getResources().getDisplayMetrics().density;
-        ownGlow = new OwnGlow(density);
         colorPrimary = ContextCompat.getColor(context, R.color.primary);
         colorOnSurface = ContextCompat.getColor(context, R.color.on_surface);
         colorOnSurfaceVariant = ContextCompat.getColor(context, R.color.on_surface_variant);
@@ -123,7 +121,7 @@ public class NavigationOverlay extends Overlay {
         this.route = route;
     }
 
-    /** Estación conectada por Bluetooth (puede ser null si no tiene posición). */
+    /** EstaciÃ³n conectada por Bluetooth (puede ser null si no tiene posiciÃ³n). */
     public void setOwn(AprsNode own) {
         this.own = own;
     }
@@ -151,13 +149,13 @@ public class NavigationOverlay extends Overlay {
             canvas.drawPath(path, routePaint);
         }
 
-        // 1) Línea de rumbo entre la posición actual y el destino.
+        // 1) LÃ­nea de rumbo entre la posiciÃ³n actual y el destino.
         if (userPoint != null && targetPoint != null) {
             canvas.drawLine(userPoint.x, userPoint.y, targetPoint.x, targetPoint.y, lineCasing);
             canvas.drawLine(userPoint.x, userPoint.y, targetPoint.x, targetPoint.y, linePaint);
         }
 
-        // 2) Marcador de destino con indicativo y hora de la última trama.
+        // 2) Marcador de destino con indicativo y hora de la Ãºltima trama.
         if (target != null && targetPoint != null) {
             float x = targetPoint.x;
             float y = targetPoint.y;
@@ -172,11 +170,11 @@ public class NavigationOverlay extends Overlay {
             drawTargetLabel(canvas, mapView, x, y, target);
         }
 
-        // 3) Nuestra posición: un solo punto (el del GPS más fiable), con la misma flecha que Navegar.
+        // 3) Nuestra posiciÃ³n: un solo punto (el del GPS mÃ¡s fiable), con la misma flecha que Navegar.
         if (userPoint != null) drawArrow(canvas, userPoint.x, userPoint.y);
     }
 
-    /** Flecha de avance como la de Navegar (sin glow): según el rumbo si se conoce, o al norte en gris. */
+    /** Flecha de avance como la de Navegar (sin glow): segÃºn el rumbo si se conoce, o al norte en gris. */
     private void drawArrow(Canvas canvas, float x, float y) {
         float s = dp(11f);
         Path arrow = new Path();
@@ -202,7 +200,7 @@ public class NavigationOverlay extends Overlay {
 
     private void drawTargetLabel(Canvas canvas, MapView mapView, float x, float y, AprsNode node) {
         String title = node.callsign;
-        // La chincheta no es una estación: no tiene hora de trama.
+        // La chincheta no es una estaciÃ³n: no tiene hora de trama.
         String time = node.lastSeen == 0 ? context.getString(R.string.nav_pin_role)
                 : UiUtils.formatLastPacketTime(context, node.lastSeen, System.currentTimeMillis());
         Paint.FontMetrics fm1 = titlePaint.getFontMetrics();
@@ -229,7 +227,7 @@ public class NavigationOverlay extends Overlay {
     }
 
     private void drawUserTag(Canvas canvas, MapView mapView, float x, float y) {
-        String text = "Tú";
+        String text = "TÃº";
         Paint.FontMetrics fm = userLabelTextPaint.getFontMetrics();
         float padH = dp(5f);
         float padV = dp(2f);

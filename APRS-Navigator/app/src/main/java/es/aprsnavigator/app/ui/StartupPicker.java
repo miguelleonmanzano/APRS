@@ -1,15 +1,17 @@
 package es.aprsnavigator.app.ui;
 
-import android.app.AlertDialog;
 import android.os.Handler;
 import android.os.Looper;
-import android.view.MotionEvent;
+import android.view.LayoutInflater;
 import android.view.View;
-import android.view.ViewGroup;
-import android.widget.ArrayAdapter;
 import android.widget.LinearLayout;
-import android.widget.ListView;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import androidx.appcompat.app.AlertDialog;
+
+import com.google.android.material.checkbox.MaterialCheckBox;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -18,18 +20,32 @@ import java.util.Locale;
 import java.util.Set;
 
 import es.aprsnavigator.app.AprsApp;
+import es.aprsnavigator.app.R;
 import es.aprsnavigator.app.data.AppPrefs;
 import es.aprsnavigator.app.service.BleScanner;
 import es.aprsnavigator.app.service.ConnectionController;
 import es.aprsnavigator.app.service.TrackerSelector;
 
 /**
- * Al abrir la app muestra los trackers visibles. A los 10 s conecta con el último usado; si no
- * está a la vista, la cuenta se detiene para que el usuario elija. Tocar la lista también la
- * detiene. Orden: el predeterminado, luego los ya conectados antes y por último el resto.
+ * Elección del equipo al abrir la app.
+ *
+ * <p>Lo normal es que no se vea nada: si el equipo de siempre está a la vista y es el único
+ * candidato, la app conecta sola y lo dice con una barra discreta que permite cambiar. La
+ * pantalla solo aparece cuando hay duda de verdad: no hay equipo recordado, el de siempre no
+ * aparece, o hay varios candidatos.
+ *
+ * <p>Cuando aparece, muestra los equipos APRS compatibles con las mismas filas que
+ * Configuración, con la señal en palabras y sin direcciones MAC a la vista. Mantiene la cuenta
+ * atrás de 10 s hacia el equipo de siempre; cualquier toque la detiene.
  */
 public final class StartupPicker {
     private static final int SECONDS = 10;
+    /**
+     * Margen para decidir en silencio. Es generoso a propósito: un tracker lejano puede tardar
+     * bastante en aparecer en el escaneo, y sacar la pantalla antes de tiempo sería molestar
+     * justo en el caso en que no hay nada que decidir.
+     */
+    private static final long DECIDE_MS = 10000L;
 
     private final MainActivity activity;
     private final ConnectionController controller;
@@ -39,9 +55,13 @@ public final class StartupPicker {
     private final Set<String> known;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<BleScanner.Item> items = new ArrayList<>();
-    private ArrayAdapter<String> adapter;
+
     private AlertDialog dialog;
     private TextView status;
+    private LinearLayout list;
+    private MaterialCheckBox always;
+    /** false mientras se decide en silencio; true cuando ya se le pregunta al usuario. */
+    private boolean picking;
     private int remaining = SECONDS;
     private boolean paused;
     private boolean done;
@@ -83,87 +103,204 @@ public final class StartupPicker {
         this.scanner = new BleScanner(activity);
         this.defaultMac = AppPrefs.getBleMac(activity);
         String name = AppPrefs.getBleName(activity);
-        this.defaultName = name.isEmpty() ? defaultMac : name;
+        this.defaultName = name.isEmpty() ? activity.getString(R.string.startup_default_unnamed) : name;
         this.known = AppPrefs.getKnownBleTrackers(activity);
     }
 
+    /** Arranque de la app: decide solo y únicamente pregunta si hace falta. */
     public static void show(MainActivity activity) {
-        new StartupPicker(activity).open();
+        new StartupPicker(activity).start();
     }
 
-    private void open() {
-        LinearLayout content = new LinearLayout(activity);
-        content.setOrientation(LinearLayout.VERTICAL);
-        status = new TextView(activity);
-        status.setTextSize(15f);
-        status.setTextColor(0xFF333333);
-        status.setPadding(dp(24), dp(8), dp(24), dp(8));
-        content.addView(status);
+    /** «Cambiar» en la barra de conexión o «Elegir equipo de inicio» en Configuración. */
+    public static void choose(MainActivity activity) {
+        StartupPicker picker = new StartupPicker(activity);
+        picker.openPicker();
+        picker.startScan();
+    }
 
-        ListView list = new ListView(activity);
-        adapter = new ArrayAdapter<String>(activity, android.R.layout.simple_list_item_1, new ArrayList<>()) {
-            @Override
-            public View getView(int position, View convertView, ViewGroup parent) {
-                TextView text = (TextView) super.getView(position, convertView, parent);
-                text.setTextColor(0xFF1A1A1A);
-                text.setTextSize(15f);
-                boolean isDefault = position < items.size()
-                        && items.get(position).address.equalsIgnoreCase(defaultMac);
-                text.setTypeface(null, isDefault ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-                return text;
-            }
-        };
-        list.setAdapter(adapter);
-        list.setOnItemClickListener((p, v, position, id) -> {
-            if (position < items.size()) choose(items.get(position));
-        });
-        list.setOnTouchListener((v, event) -> {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                paused = true;
-                update();
-            }
-            return false;
-        });
-        content.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(260)));
+    private void start() {
+        if (defaultMac.isEmpty()) {
+            // Primera vez: no hay nada que suponer, se pregunta.
+            openPicker();
+            startScan();
+            return;
+        }
+        if (AppPrefs.isAlwaysConnect(activity)) {
+            // El usuario ya dijo que siempre con este: ni se busca ni se pregunta.
+            connectDirect();
+            return;
+        }
+        startScan();
+        handler.postDelayed(this::decideAfterWait, DECIDE_MS);
+    }
 
-        dialog = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Light_Dialog_Alert)
-                .setTitle("Trackers visibles")
-                .setView(content)
-                .setPositiveButton("Conectar", (d, w) -> connectDefault())
-                .setNegativeButton("No conectar", (d, w) -> close())
-                .create();
-        dialog.setCanceledOnTouchOutside(false);
-        dialog.setOnCancelListener(d -> close());
-        dialog.show();
-        update();
-        // Muestreo continuo: la lista sigue viva mientras la ventana esté abierta, así aparecen
-        // los equipos que se encienden después. Solo se detiene al elegir uno o al cerrarla.
+    /** Pasado el margen sin una respuesta clara, se pregunta. */
+    private void decideAfterWait() {
+        if (done || picking) return;
+        openPicker();
+    }
+
+    private void startScan() {
+        // Muestreo continuo: la lista sigue viva mientras haga falta, así aparecen los equipos
+        // que se encienden después. Solo se detiene al elegir uno o al cerrar.
         scanner.startContinuous(new BleScanner.Listener() {
             @Override
             public void onScanResults(List<BleScanner.Item> results) {
                 if (done) return;
                 items.clear();
                 for (BleScanner.Item item : results) {
-                    if (TrackerSelector.isSupported(new TrackerSelector.Device(item.address, item.name, item.rssi,
-                            item.serviceUuids), defaultMac)) {
+                    if (TrackerSelector.isSupported(new TrackerSelector.Device(item.address, item.name,
+                            item.rssi, item.serviceUuids), defaultMac)) {
                         items.add(item);
                     }
                 }
                 items.sort(Comparator.comparingInt(StartupPicker.this::rank));
-                adapter.clear();
-                for (BleScanner.Item item : items) adapter.add(label(item));
+                if (!picking) {
+                    decideNow();
+                    return;
+                }
+                renderList();
                 update();
             }
 
             @Override
             public void onScanFinished(String error) {
-                update();
+                if (picking) update();
             }
         });
-        handler.postDelayed(tick, 1000L);
     }
 
-    /** 0 predeterminado, 1 ya conectado alguna vez, 2 el resto (la ordenación es estable: mantiene la señal). */
+    /**
+     * Decisión en silencio: si el único equipo a la vista es el de siempre, se conecta sin
+     * molestar. Con más de un candidato hay duda y se pregunta.
+     */
+    private void decideNow() {
+        if (done || picking) return;
+        if (items.size() == 1 && defaultVisible()) {
+            connectDirect();
+        } else if (items.size() > 1) {
+            openPicker();
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Pantalla de elección
+    // ------------------------------------------------------------------
+
+    private void openPicker() {
+        if (done || picking) return;
+        if (activity.isFinishing() || activity.isDestroyed()) return;
+        picking = true;
+        handler.removeCallbacksAndMessages(null);
+
+        View content = LayoutInflater.from(activity).inflate(R.layout.dialog_startup_picker, null);
+        status = content.findViewById(R.id.startup_status);
+        list = content.findViewById(R.id.startup_list);
+        always = content.findViewById(R.id.startup_always);
+        TextView helpToggle = content.findViewById(R.id.startup_help_toggle);
+        View help = content.findViewById(R.id.startup_help);
+        helpToggle.setOnClickListener(v -> {
+            boolean visible = help.getVisibility() == View.VISIBLE;
+            help.setVisibility(visible ? View.GONE : View.VISIBLE);
+            helpToggle.setText(visible ? R.string.startup_help_toggle : R.string.startup_help_hide);
+            pause();
+        });
+        always.setVisibility(defaultMac.isEmpty() ? View.GONE : View.VISIBLE);
+        always.setOnCheckedChangeListener((b, checked) -> pause());
+
+        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.startup_title)
+                .setView(content)
+                .setNegativeButton(R.string.startup_btn_skip, (d, w) -> close());
+        if (!defaultMac.isEmpty()) {
+            builder.setPositiveButton(activity.getString(R.string.startup_btn_connect_default, defaultName),
+                    (d, w) -> connectDefault());
+        }
+        dialog = builder.create();
+        dialog.setCanceledOnTouchOutside(false);
+        dialog.setOnCancelListener(d -> close());
+        dialog.show();
+        renderList();
+        // La cuenta atrás solo tiene sentido si el equipo de siempre está a la vista: si no,
+        // la pantalla se abre ya detenida y con el aviso de que no aparece.
+        if (defaultMac.isEmpty() || !defaultVisible()) {
+            remaining = 0;
+            paused = true;
+        } else {
+            handler.postDelayed(tick, 1000L);
+        }
+        update();
+    }
+
+    /** Cualquier gesto del usuario detiene la cuenta atrás: ya está decidiendo él. */
+    private void pause() {
+        if (paused) return;
+        paused = true;
+        handler.removeCallbacks(tick);
+        update();
+    }
+
+    private void renderList() {
+        if (list == null) return;
+        list.removeAllViews();
+        LayoutInflater inflater = LayoutInflater.from(activity);
+        for (BleScanner.Item item : items) {
+            View row = inflater.inflate(R.layout.item_device, list, false);
+            boolean isDefault = item.address.equalsIgnoreCase(defaultMac);
+            boolean isKnown = known.contains(item.address.toUpperCase(Locale.ROOT));
+            TextView name = row.findViewById(R.id.device_name);
+            TextView detail = row.findViewById(R.id.device_detail);
+            TextView badge = row.findViewById(R.id.device_badge);
+            name.setText(displayName(item));
+            String callsign = AppPrefs.getOwnCallsign(activity, item.address);
+            String signal = UiUtils.signalLabel(activity, item.rssi);
+            detail.setText(callsign.isEmpty()
+                    ? activity.getString(R.string.startup_detail_new, signal)
+                    : activity.getString(R.string.startup_detail_known, callsign, signal));
+            badge.setVisibility(View.VISIBLE);
+            badge.setText(isDefault ? R.string.startup_badge_yours
+                    : isKnown ? R.string.startup_badge_known : R.string.startup_badge_new);
+            UiUtils.tintBackground(row.findViewById(R.id.device_dot),
+                    androidx.core.content.ContextCompat.getColor(activity,
+                            isDefault ? R.color.status_green : R.color.on_surface_variant));
+            row.setOnClickListener(v -> choose(item));
+            // La dirección MAC no ocupa sitio en la fila, pero sigue a mano para quien la necesite.
+            row.setOnLongClickListener(v -> {
+                Toast.makeText(activity, item.address, Toast.LENGTH_LONG).show();
+                pause();
+                return true;
+            });
+            list.addView(row);
+        }
+        list.setVisibility(items.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private String displayName(BleScanner.Item item) {
+        String name = item.name.isEmpty() ? AppPrefs.getKnownBleName(activity, item.address) : item.name;
+        return name.isEmpty() ? activity.getString(R.string.device_unnamed) : name;
+    }
+
+    private void update() {
+        if (done || status == null) return;
+        String text;
+        if (defaultMac.isEmpty()) {
+            text = activity.getString(R.string.startup_pick_one);
+        } else if (remaining <= 0 && !defaultVisible()) {
+            text = activity.getString(R.string.startup_default_missing, defaultName);
+        } else if (paused || remaining <= 0) {
+            text = activity.getString(R.string.startup_paused, defaultName);
+        } else {
+            text = activity.getString(R.string.startup_countdown, defaultName, remaining);
+        }
+        if (items.isEmpty()) {
+            text += "\n" + activity.getString(scanner.isScanning()
+                    ? R.string.startup_searching : R.string.startup_empty);
+        }
+        status.setText(text);
+    }
+
+    /** 0 el de siempre, 1 los ya usados, 2 el resto (orden estable: dentro de cada grupo, por señal). */
     private int rank(BleScanner.Item item) {
         if (item.address.equalsIgnoreCase(defaultMac)) return 0;
         return known.contains(item.address.toUpperCase(Locale.ROOT)) ? 1 : 2;
@@ -176,52 +313,43 @@ public final class StartupPicker {
         return false;
     }
 
-    private String label(BleScanner.Item item) {
-        String name = item.name.isEmpty() ? AppPrefs.getKnownBleName(activity, item.address) : item.name;
-        if (name.isEmpty()) name = "Sin nombre";
-        String callsign = AppPrefs.getOwnCallsign(activity, item.address);
-        StringBuilder sb = new StringBuilder(name);
-        if (!callsign.isEmpty()) sb.append(" · ").append(callsign);
-        if (item.address.equalsIgnoreCase(defaultMac)) sb.append("  (predeterminado)");
-        return sb.append('\n').append(item.address).toString();
-    }
+    // ------------------------------------------------------------------
+    // Conexión
+    // ------------------------------------------------------------------
 
-    private void update() {
-        if (done) return;
-        String text;
-        if (remaining <= 0) {
-            text = defaultName + " no aparece. Elige un tracker de la lista.";
-        } else if (paused) {
-            text = "Cuenta atrás detenida. Elige un tracker o pulsa Conectar para usar " + defaultName + ".";
-        } else {
-            text = "Conectando con " + defaultName + " en " + remaining + " s.";
-        }
-        if (items.isEmpty()) text += scanner.isScanning() ? "\nBuscando…" : "\nNo se ve ningún tracker.";
-        status.setText(text);
-    }
-
+    /**
+     * Conecta con el equipo elegido. Nunca se pide nada: su indicativo y SSID los averigua la
+     * app del propio equipo en cuanto transmite o informa de su estado.
+     */
     private void choose(BleScanner.Item item) {
+        saveAlwaysChoice();
         close();
-        if (AppPrefs.getOwnCallsign(activity, item.address).isEmpty()) {
-            // Primera vez con este tracker: se pide su indicativo y SSID en Configuración.
-            activity.openConnectionTab();
-            handler.post(() -> activity.promptTrackerSetup(item));
-        } else {
-            AppPrefs.setBleDevice(activity, item.address,
-                    item.name.isEmpty() ? AppPrefs.getKnownBleName(activity, item.address) : item.name);
-            AppPrefs.setSourceType(activity, AppPrefs.SOURCE_BLE);
-            controller.connect();
-        }
+        AppPrefs.setBleDevice(activity, item.address,
+                item.name.isEmpty() ? AppPrefs.getKnownBleName(activity, item.address) : item.name);
+        AppPrefs.setSourceType(activity, AppPrefs.SOURCE_BLE);
+        controller.connect();
     }
 
     private void connectDefault() {
+        saveAlwaysChoice();
         close();
         controller.autoConnectTracker();
     }
 
+    /** Conexión silenciosa con el equipo de siempre: se avisa con una barra, sin pantallas. */
+    private void connectDirect() {
+        close();
+        controller.autoConnectTracker();
+        activity.showConnectingBar(defaultName);
+    }
+
+    private void saveAlwaysChoice() {
+        if (always != null && always.isChecked()) AppPrefs.setAlwaysConnect(activity, true);
+    }
+
     private void close() {
         done = true;
-        handler.removeCallbacks(tick);
+        handler.removeCallbacksAndMessages(null);
         scanner.stop();
         if (dialog != null && dialog.isShowing()) {
             try {
@@ -230,9 +358,6 @@ public final class StartupPicker {
                 // La ventana ya se había cerrado.
             }
         }
-    }
-
-    private int dp(int value) {
-        return Math.round(value * activity.getResources().getDisplayMetrics().density);
+        dialog = null;
     }
 }

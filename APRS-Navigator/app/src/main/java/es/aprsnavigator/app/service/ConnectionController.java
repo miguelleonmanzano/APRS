@@ -144,6 +144,31 @@ public class ConnectionController {
         return AppPrefs.getOwnCallsign(context, deviceKeyFor(AppPrefs.getSourceType(context)));
     }
 
+    /**
+     * Indicativo propio fijado por el usuario: confirmación de uno deducido o corrección a
+     * mano. Se guarda para ese equipo, se propaga al transporte conectado (para que sea el
+     * origen de lo que se transmita) y se refleja al momento en la interfaz.
+     */
+    public void setOwnCallsignManually(String callsign) {
+        String call = callsign == null ? "" : callsign.trim().toUpperCase(Locale.ROOT);
+        if (call.isEmpty()) return;
+        String key = deviceKey.isEmpty() ? deviceKeyFor(AppPrefs.getSourceType(context)) : deviceKey;
+        deviceKey = key;
+        ownCallsign = call;
+        ownCallsignSource = AppPrefs.CALL_FROM_MANUAL;
+        AppPrefs.setOwnCallsign(context, key, call, AppPrefs.CALL_FROM_MANUAL);
+        Transport t = transport;
+        if (t != null) t.applyOwnCallsign(call, AppPrefs.CALL_FROM_MANUAL);
+        log("Indicativo propio: " + call + " · " + ownCallsignLabel(AppPrefs.CALL_FROM_MANUAL));
+        ConnectionSnapshot s = new ConnectionSnapshot(snapshot);
+        s.ownCallsign = call;
+        s.ownCallsignSource = AppPrefs.CALL_FROM_MANUAL;
+        s.trackerOwnPositionAt = 0L;
+        seedOwnPosition(s);
+        snapshot = s;
+        notifyConnection();
+    }
+
     /** De donde sale el indicativo propio que devuelve {@link #getOwnCallsign()}. */
     public String getOwnCallsignSource() {
         if (!ownCallsign.isEmpty()) return ownCallsignSource;
@@ -1199,9 +1224,42 @@ public class ConnectionController {
     }
 
     private boolean trySendStartupBeacon() {
+        return sendBeacon("baliza de inicio") == BeaconResult.SENT;
+    }
+
+    /** Resultado de intentar transmitir una baliza, para poder explicárselo al usuario. */
+    public enum BeaconResult {
+        /** Transmitida por radio. */
+        SENT,
+        /** No hay tracker conectado o la fuente es solo de recepción. */
+        NO_TRANSPORT,
+        /** Todavía no se conoce el indicativo propio, o solo está deducido y sin confirmar. */
+        NO_CALLSIGN,
+        /** Ni el tracker ni el teléfono tienen una posición reciente. */
+        NO_POSITION,
+        /** El equipo rechazó la trama. */
+        FAILED
+    }
+
+    /** Baliza pedida por el usuario con el botón «TX baliza». */
+    public BeaconResult sendBeaconNow() {
+        return sendBeacon("baliza");
+    }
+
+    /**
+     * Transmite una baliza de posición con nuestro indicativo. Usa la última posición del
+     * tracker y, si no la hay, la del teléfono. Un indicativo solo deducido no se usa: podría
+     * ser el de una estación vecina, así que hay que confirmarlo antes en Configuración.
+     */
+    private BeaconResult sendBeacon(String what) {
         Transport t = transport;
+        if (t == null || snapshot.state != ConnectionSnapshot.State.CONNECTED || !t.canSendRaw()) {
+            return BeaconResult.NO_TRANSPORT;
+        }
         String own = ownCallsign == null ? "" : ownCallsign.trim().toUpperCase(Locale.ROOT);
-        if (t == null || own.isEmpty() || !t.canSendRaw()) return false;
+        if (own.isEmpty() || AppPrefs.CALL_FROM_DEDUCTED.equals(ownCallsignSource)) {
+            return BeaconResult.NO_CALLSIGN;
+        }
         double lat;
         double lon;
         String table = "";
@@ -1216,15 +1274,15 @@ public class ConnectionController {
             code = node.symbolCode;
         } else {
             Location phone = freshPhoneLocation(now);
-            if (phone == null) return false;
+            if (phone == null) return BeaconResult.NO_POSITION;
             lat = phone.getLatitude();
             lon = phone.getLongitude();
         }
         String frame = es.aprsnavigator.app.aprs.BeaconFrame.build(own, lat, lon, table, code, "APRS Navigator");
         boolean ok = t.sendRawFrame(frame);
-        log((ok ? "TX baliza de inicio: " : "No se pudo enviar la baliza de inicio: ") + frame);
+        log((ok ? "TX " + what + ": " : "No se pudo enviar la " + what + ": ") + frame);
         if (ok && beepPlayer != null && AppPrefs.isSoundEnabled(context)) beepPlayer.playTxShort();
-        return ok;
+        return ok ? BeaconResult.SENT : BeaconResult.FAILED;
     }
 
     /** Última posición del GPS del teléfono si es reciente y hay permiso; si no, null. */

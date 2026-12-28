@@ -172,6 +172,7 @@ public class NavigatorActivity extends AppCompatActivity {
         binding.btnNavigatorZoomIn.setOnClickListener(v -> mapView.getController().zoomIn());
         binding.btnNavigatorZoomOut.setOnClickListener(v -> mapView.getController().zoomOut());
         binding.btnNavigatorCenter.setOnClickListener(v -> recenter());
+        binding.btnNavigatorBeacon.setOnClickListener(v -> UiUtils.sendBeacon(this));
         updateCenterButton();
     }
 

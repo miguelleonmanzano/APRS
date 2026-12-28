@@ -19,6 +19,7 @@ import es.aprsnavigator.app.aprs.GeoUtils;
 import es.aprsnavigator.app.model.AprsNode;
 import es.aprsnavigator.app.model.AprsPosition;
 import es.aprsnavigator.app.model.NodeRole;
+import es.aprsnavigator.app.model.PacketLog;
 import es.aprsnavigator.app.model.ParsedPacket;
 
 /**
@@ -307,7 +308,75 @@ public class NodeRepository {
             cv.putNull("lat");
             cv.putNull("lon");
         }
+        cv.put("tx", p.transmittedByTracker ? 1 : 0);
+        cv.put("destination", p.destination == null ? "" : p.destination);
+        cv.put("path", joinList(p.path));
+        cv.put("used_digis", joinList(p.usedDigis));
+        String info = p.info == null ? "" : p.info;
+        cv.put("info", info.length() > 300 ? info.substring(0, 300) : info);
+        cv.put("tx_kind", p.trackerTxKind == null ? "" : p.trackerTxKind);
+        if (Double.isNaN(p.rssiDbm)) cv.putNull("rssi");
+        else cv.put("rssi", p.rssiDbm);
+        if (Double.isNaN(p.snrDb)) cv.putNull("snr");
+        else cv.put("snr", p.snrDb);
         db.insertOrThrow("packets", null, cv);
+    }
+
+    private static String joinList(List<String> values) {
+        if (values == null || values.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String v : values) {
+            if (v == null || v.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(',');
+            sb.append(v);
+        }
+        return sb.toString();
+    }
+
+    private static void splitInto(String value, List<String> target) {
+        if (value == null || value.isEmpty()) return;
+        for (String part : value.split(",")) {
+            String v = part.trim();
+            if (!v.isEmpty()) target.add(v);
+        }
+    }
+
+    /**
+     * Últimas tramas vistas, la más reciente primero. Es el registro que enseña la pestaña de
+     * tráfico: qué salió, qué entró y por dónde pasó.
+     */
+    public synchronized List<PacketLog> getRecentPackets(int limit) {
+        List<PacketLog> out = new ArrayList<>();
+        String sql = "SELECT ts, source, raw, type, has_position, lat, lon, tx, destination, path,"
+                + " used_digis, info, tx_kind, rssi, snr FROM packets ORDER BY ts DESC, id DESC LIMIT ?";
+        try (Cursor c = db.rawQuery(sql, new String[]{String.valueOf(Math.max(1, limit))})) {
+            while (c.moveToNext()) {
+                PacketLog p = new PacketLog();
+                p.ts = c.getLong(0);
+                p.source = text(c, 1);
+                p.raw = text(c, 2);
+                p.type = text(c, 3);
+                p.hasPosition = c.getInt(4) == 1;
+                if (!c.isNull(5)) p.lat = c.getDouble(5);
+                if (!c.isNull(6)) p.lon = c.getDouble(6);
+                p.tx = c.getInt(7) == 1;
+                p.destination = text(c, 8);
+                splitInto(text(c, 9), p.path);
+                splitInto(text(c, 10), p.usedDigis);
+                p.info = text(c, 11);
+                p.txKind = text(c, 12);
+                p.rssiDbm = c.isNull(13) ? Double.NaN : c.getDouble(13);
+                p.snrDb = c.isNull(14) ? Double.NaN : c.getDouble(14);
+                // Las tramas de versiones anteriores no traen destino ni ruta: se sacan del raw.
+                p.fillRouteFromRaw();
+                out.add(p);
+            }
+        }
+        return out;
+    }
+
+    private static String text(Cursor c, int index) {
+        return c.isNull(index) ? "" : c.getString(index);
     }
 
     private void writeNode(AprsNode n) {
@@ -367,10 +436,15 @@ public class NodeRepository {
         return out;
     }
 
+    /**
+     * Recorrido de una estación dentro de la misma ventana de antigüedad que el mapa. Sin ese
+     * filtro, el historial (que se poda por número de puntos) podía remontarse más allá de las
+     * 24 h que el mapa dice mostrar.
+     */
     public synchronized List<AprsPosition> getTrack(String callsign) {
         List<AprsPosition> out = new ArrayList<>();
-        try (Cursor c = db.query("positions", null, "callsign = ?", new String[]{callsign},
-                null, null, "ts ASC, id ASC")) {
+        try (Cursor c = db.query("positions", null, "callsign = ? AND ts >= ?",
+                new String[]{callsign, String.valueOf(cutoff())}, null, null, "ts ASC, id ASC")) {
             while (c.moveToNext()) {
                 AprsPosition p = new AprsPosition();
                 p.id = c.getLong(c.getColumnIndexOrThrow("id"));

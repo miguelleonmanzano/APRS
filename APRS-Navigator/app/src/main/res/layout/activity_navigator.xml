@@ -192,6 +192,24 @@
                 android:padding="10dp"
                 android:src="@drawable/ic_my_location"
                 app:tint="@color/primary" />
+
+            <View
+                android:layout_width="26dp"
+                android:layout_height="1dp"
+                android:layout_gravity="center_horizontal"
+                android:background="@color/outline_variant" />
+
+            <TextView
+                android:id="@+id/btn_navigator_beacon"
+                android:layout_width="44dp"
+                android:layout_height="42dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/btn_beacon_desc"
+                android:gravity="center"
+                android:text="@string/btn_beacon"
+                android:textColor="@color/primary"
+                android:textSize="11sp"
+                android:textStyle="bold" />
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>
 

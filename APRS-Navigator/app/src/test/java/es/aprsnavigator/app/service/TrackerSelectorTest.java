@@ -38,6 +38,30 @@ public class TrackerSelectorTest {
         assertEquals(null, TrackerSelector.chooseBest(Collections.emptyList(), ""));
     }
 
+    /** Un nodo Meshtastic anuncia Nordic UART además de su propio servicio: no es un tracker APRS. */
+    @Test
+    public void ignoresMeshtasticNodesEvenWithNordicUart() {
+        TrackerSelector.Device mesh = device("AA:BB:CC:DD:EE:F1", "MIKS_39bb", -67,
+                TrackerSelector.UUID_MESHTASTIC_SERVICE, TrackerSelector.UUID_NUS_SERVICE);
+        assertFalse(TrackerSelector.isSupported(mesh, ""));
+        // Tampoco cuela si su dueño lo ha llamado como si fuera un tracker.
+        TrackerSelector.Device disguised = device("AA:BB:CC:DD:EE:F2", "LoRa APRS iGate", -50,
+                TrackerSelector.UUID_MESHTASTIC_SERVICE);
+        assertFalse(TrackerSelector.isSupported(disguised, ""));
+        // Pero si el usuario lo eligió a conciencia, su equipo recordado sigue en la lista.
+        assertTrue(TrackerSelector.isSupported(mesh, "AA:BB:CC:DD:EE:F1"));
+    }
+
+    /** El modelo de la placa no dice qué firmware lleva: no basta para darlo por compatible. */
+    @Test
+    public void boardNamesAloneAreNotEnough() {
+        for (String name : new String[]{"T-Beam", "Heltec V3", "TTGO LoRa32", "RAK4631", "Tracker", "LoRa"}) {
+            assertFalse(name, TrackerSelector.isSupported(device("AA:BB:CC:DD:EE:40", name, -50), ""));
+        }
+        assertTrue(TrackerSelector.isSupported(device("AA:BB:CC:DD:EE:41", "LoRa Tracker EA1XYZ", -50), ""));
+        assertTrue(TrackerSelector.isSupported(device("AA:BB:CC:DD:EE:42", "T-Beam APRS", -50), ""));
+    }
+
     @Test
     public void prefersBleKissOverNusAndHm10() {
         TrackerSelector.Device nus = device("AA:BB:CC:DD:EE:10", "Tracker", -40, TrackerSelector.UUID_NUS_SERVICE);

@@ -8,8 +8,10 @@ import java.util.Locale;
  * el mejor candidato para la conexión automática.
  *
  * Se considera tracker compatible al que anuncia el servicio BLE-KISS, Nordic UART (NUS)
- * o HM-10, o cuyo nombre lo identifica claramente como tracker APRS/LoRa (Chirptenna,
- * APRS, LoRa Tracker…). El tracker recordado en preferencias tiene siempre prioridad.
+ * o HM-10, o cuyo nombre lo identifica claramente como tracker APRS (Chirptenna, APRS,
+ * LoRa Tracker, iGate…). Quedan fuera los nodos Meshtastic, que usan el mismo hardware y
+ * también anuncian Nordic UART pero no hablan APRS. El tracker recordado en preferencias
+ * tiene siempre prioridad.
  *
  * Sin dependencias de Android para poder probarlo con JUnit en la JVM.
  */
@@ -17,11 +19,21 @@ public final class TrackerSelector {
     public static final String UUID_KISS_SERVICE = "00000001-ba2a-46c9-ae49-01b0961f68bb";
     public static final String UUID_NUS_SERVICE = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
     public static final String UUID_HM10_SERVICE = "0000ffe0-0000-1000-8000-00805f9b34fb";
+    /**
+     * Servicio propio de Meshtastic. Corre sobre las mismas placas que los trackers LoRa APRS
+     * (T-Beam, Heltec, RAK…) y muchos nodos anuncian además Nordic UART, así que sin esta
+     * exclusión se colarían en la lista. Meshtastic no habla APRS: la app no puede usarlos.
+     */
+    public static final String UUID_MESHTASTIC_SERVICE = "6ba1b218-15a8-461f-9fa8-5dcae273eafd";
 
-    // Nombres con los que se anuncian los trackers e iGates LoRa más habituales.
+    /**
+     * Nombres que identifican por sí solos a un tracker o iGate LoRa APRS. Deliberadamente no
+     * incluyen el modelo de la placa («t-beam», «heltec», «ttgo», «rak») ni palabras sueltas
+     * como «lora» o «tracker»: ese hardware lo comparten Meshtastic y otros firmwares, y por el
+     * nombre de la placa no se puede saber qué lleva dentro.
+     */
     private static final String[] NAME_HINTS = {
-            "chirptenna", "aprs", "loraprs", "lora tracker", "lora tnc", "aprs tracker",
-            "lora", "tracker", "igate", "t-beam", "tbeam", "heltec", "ttgo", "lilygo", "rak"
+            "chirptenna", "aprs", "loraprs", "lora tracker", "lora tnc", "igate"
     };
     private static final int SCORE_SAVED = 10000;
     private static final int SCORE_KISS = 4000;
@@ -54,13 +66,19 @@ public final class TrackerSelector {
     /** Puntuación de compatibilidad (0 = no parece un tracker APRS compatible). */
     public static int score(Device d, String savedMac) {
         if (d == null || d.address.isEmpty()) return 0;
+        // El tracker recordado se respeta siempre; cualquier otro nodo Meshtastic queda fuera
+        // aunque anuncie Nordic UART o su nombre suene a tracker.
+        if (isSaved(d, savedMac)) return SCORE_SAVED + Math.max(rawScore(d), 1);
+        if (hasUuid(d.serviceUuids, UUID_MESHTASTIC_SERVICE)) return 0;
+        return rawScore(d);
+    }
+
+    private static int rawScore(Device d) {
         int score = 0;
         if (hasUuid(d.serviceUuids, UUID_KISS_SERVICE)) score = SCORE_KISS;
         else if (hasUuid(d.serviceUuids, UUID_NUS_SERVICE)) score = SCORE_NUS;
         else if (hasUuid(d.serviceUuids, UUID_HM10_SERVICE)) score = SCORE_HM10;
         if (score == 0 && hasNameHint(d.name)) score = SCORE_NAME;
-        // El tracker recordado siempre es candidato aunque su anuncio no traiga nombre ni UUID.
-        if (isSaved(d, savedMac)) return SCORE_SAVED + Math.max(score, 1);
         return score;
     }
 
@@ -103,6 +121,14 @@ public final class TrackerSelector {
         if (u.length() == 4) return "0000" + u + "-0000-1000-8000-00805f9b34fb";
         if (u.length() == 8) return u + "-0000-1000-8000-00805f9b34fb";
         return u;
+    }
+
+    /**
+     * true si el nombre del equipo suena a tracker o iGate APRS. Lo usa la lista de
+     * dispositivos para no enterrar los trackers entre auriculares, televisores y pulseras.
+     */
+    public static boolean looksLikeTracker(String name) {
+        return hasNameHint(name);
     }
 
     private static boolean hasNameHint(String name) {

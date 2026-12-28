@@ -2,7 +2,7 @@
 
 Aplicación Android **nativa y offline** para usar el teléfono como navegador con APRS. Se conecta a un tracker (Bluetooth LE, Bluetooth SPP) o a un digipeater/iGate de la red local, guarda las estaciones que oye y las dibuja sobre un mapa que no necesita internet.
 
-**[⬇ Descargar APRS Navigator 1.12.9 (APK)](https://github.com/miguelleonmanzano/APRS/releases/latest/download/APRS-Navigator-1.12.9.apk)** · Android 8.0 o superior
+**[⬇ Descargar APRS Navigator 1.13.0 (APK)](https://github.com/miguelleonmanzano/APRS/releases/latest/download/APRS-Navigator-1.13.0.apk)** · Android 8.0 o superior
 
 | Mapa | Navegar | Rastreo |
 |---|---|---|
@@ -43,11 +43,12 @@ Aplicación Android **nativa y offline** para usar el teléfono como navegador c
 
 | Situación | Vista |
 |---|---|
-| Por defecto (Mapa) | Centrado en nuestra estación, **1 km** en el lado corto |
+| Por defecto (Mapa), al aparecer estaciones nuevas | **Autozoom**: encuadra todas las estaciones visibles (últimas 24 h) y deja de seguir nuestra estación |
+| Por defecto (Mapa), sin estaciones nuevas | Centrado en nuestra estación, **1 km** en el lado corto |
 | Siguiendo (**Seguir** y **Navegador**) | **1 km** |
 | **Rastreo** | El mayor zoom en el que caben nuestra estación y el destino (y el teléfono) |
 
-Con cada posición nueva se vuelve a aplicar la regla. Arrastrar el mapa la suspende hasta pulsar la mira.
+El zoom elegido a mano (pellizco, arrastre o botones + / −) detiene el autozoom. Pulsar la mira lo devuelve. Arrastrar el mapa suspende el seguimiento hasta pulsar la mira.
 
 ### Navegador
 
@@ -70,13 +71,21 @@ La flecha usa la brújula del teléfono (plano o levantado) y señala hacia dón
   | Red local TCP | Digipeater o iGate que publique TNC2, KISS/AX.25 o NMEA (solo recepción) |
 
 - Al elegir un tracker se indican su indicativo y SSID, que se recuerdan por dispositivo. En Chirptenna la app también los aprende del propio equipo.
+- **Al abrir la app**: si el equipo de siempre está a la vista y es el único candidato, conecta solo y avisa con una barra («Conectando con…», con **Cambiar**). La pantalla de elección solo aparece si hay duda: el equipo no está o hay varios. Puedes marcar **Conectar siempre con este equipo** para no volver a verla; se reabre desde Configuración.
+- **Equipos compatibles**: trackers e iGates LoRa APRS (Chirptenna, LoRa APRS, iGate y similares, también por servicio BLE-KISS, Nordic UART o HM-10). **Los nodos Meshtastic quedan fuera** aunque usen el mismo hardware y anuncien Nordic UART.
 - **GPS del tracker**: satélites y si ya hay posición para mandar la baliza. Con LoRa APRS Tracker (4.0.2 o posterior) hay que activar `Send GPS NMEA sentences`.
 - Reconexión automática, centrado en mi estación, actividad reciente y borrado de datos.
 - Servicio en primer plano: sigue recibiendo con la pantalla apagada.
 
 ### Tráfico
 
-Lista con búsqueda y filtros (Todos, Trackers, Digipeaters, Fijos). Por defecto se muestran las estaciones oídas en las **últimas 24 horas**; se puede cambiar de 1 hora a 30 días.
+Dos vistas, con el conmutador **Estaciones / Tramas**:
+
+- **Estaciones**: lista con búsqueda y filtros (Todos, Trackers, Digipeaters, Fijos). Por defecto se muestran las estaciones oídas en las **últimas 24 horas**; se puede cambiar de 1 hora a 30 días.
+- **Tramas**: registro en vivo de lo que entra y sale por el equipo, con filtros Enviadas y Recibidas.
+  - **TX** (azul): trama transmitida por nuestro equipo. **RX** (gris): trama recibida.
+  - En las RX, la señal va en color: **verde** buena, **ámbar** regular, **rojo** mala (mismo criterio que el resto de la app: SNR y RSSI). Sin dato de señal, gris.
+  - La **ruta** dice si llegó directa, quién la repitió (marcado con `*`) y la ruta completa declarada. Al tocar una trama se ve la cabecera tal cual pasó por la radio.
 
 ### Mensajes
 
@@ -111,13 +120,13 @@ La app transmite por radio, a través del tracker y con ruta `WIDE1-1`, en estos
 
 ## Instalación
 
-Descarga [`APRS-Navigator-1.12.9.apk`](https://github.com/miguelleonmanzano/APRS/releases/latest/download/APRS-Navigator-1.12.9.apk) y ábrelo en el teléfono (permitiendo instalar apps desconocidas), o usa:
+Descarga [`APRS-Navigator-1.13.0.apk`](https://github.com/miguelleonmanzano/APRS/releases/latest/download/APRS-Navigator-1.13.0.apk) y ábrelo en el teléfono (permitiendo instalar apps desconocidas), o usa:
 
 ```bash
-adb install -r APRS-Navigator-1.12.9.apk
+adb install -r APRS-Navigator-1.13.0.apk
 ```
 
-SHA-256: `dab9437b5403cea592a5bc04b57c506996e4330e4c1de7e3dba8fe7ced87afe5`
+SHA-256: `d7d23789f0432e89638e83419c45ad650b5cdf667edddb094ba26c56f8acba2d`
 
 Es una compilación *debug*, firmada con la clave de depuración de Android.
 

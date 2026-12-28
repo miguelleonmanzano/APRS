@@ -55,7 +55,6 @@ public class NodeOverlay extends Overlay {
     private List<AprsPosition> selectedTrack = new ArrayList<>();
     private String selectedCallsign;
     private String ownCallsign = "";
-    private final OwnGlow ownGlow;
     private boolean showLabels = true;
     private Listener listener;
     private final int colorPrimary;
@@ -65,7 +64,6 @@ public class NodeOverlay extends Overlay {
     public NodeOverlay(Context context) {
         this.context = context.getApplicationContext();
         density = context.getResources().getDisplayMetrics().density;
-        ownGlow = new OwnGlow(density);
         colorPrimary = ContextCompat.getColor(context, R.color.primary);
         colorOnSurface = ContextCompat.getColor(context, R.color.on_surface);
         colorOnSurfaceVariant = ContextCompat.getColor(context, R.color.on_surface_variant);
@@ -203,11 +201,9 @@ public class NodeOverlay extends Overlay {
             }
         }
 
-        // 4) Nuestra estación, por encima de todo.
+        // 4) Nuestra estación, por encima de todo (sin resplandor: tapaba el mapa alrededor).
         for (AprsNode node : nodes) {
             if (!isOwn(node) || !node.isPositioned()) continue;
-            Point p = projection.toPixels(new GeoPoint(node.lat, node.lon), null);
-            ownGlow.draw(canvas, p.x, p.y);
             drawNode(canvas, mapView, projection, node, true, zoom, placedLabels);
         }
     }

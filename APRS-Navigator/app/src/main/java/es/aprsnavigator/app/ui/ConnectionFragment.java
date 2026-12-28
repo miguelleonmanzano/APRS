@@ -73,6 +73,8 @@ public class ConnectionFragment extends Fragment {
     private AlertDialog scanDialog;
     /** Diálogo de indicativo y SSID de un tracker nuevo; se cierra con la pantalla. */
     private AlertDialog configDialog;
+    /** Evita volver a abrir la lista de dispositivos en cada reintento del mismo fallo. */
+    private boolean scanOfferedForError;
 
     private boolean suppressSourceEvents;
     private boolean updatingSpinner;
@@ -159,11 +161,14 @@ public class ConnectionFragment extends Fragment {
                 syncSourceFromPrefs();
                 updateStatus(snapshot);
                 if (snapshot.state == ConnectionSnapshot.State.CONNECTED) {
+                    scanOfferedForError = false;
                     if (autoLeaveArmed) startAutoLeave();
                 } else if (leaveSecondsLeft > 0 || snapshot.state == ConnectionSnapshot.State.ERROR) {
                     stopAutoLeave();
                     autoLeaveArmed = snapshot.state != ConnectionSnapshot.State.ERROR && autoLeaveArmed;
                 }
+                if (snapshot.state != ConnectionSnapshot.State.ERROR) scanOfferedForError = false;
+                else offerDeviceListAfterFailure();
             }
         }
 
@@ -202,7 +207,6 @@ public class ConnectionFragment extends Fragment {
         int radioId = R.id.rb_spp;
         if (AppPrefs.SOURCE_BLE.equals(type)) radioId = R.id.rb_ble;
         else if (AppPrefs.SOURCE_TCP.equals(type)) radioId = R.id.rb_tcp;
-        else if (AppPrefs.SOURCE_DEMO.equals(type)) radioId = R.id.rb_demo;
         binding.sourceGroup.check(radioId);
         binding.tcpHost.setText(AppPrefs.getTcpHost(ctx));
         binding.tcpPort.setText(String.valueOf(AppPrefs.getTcpPort(ctx)));
@@ -245,7 +249,6 @@ public class ConnectionFragment extends Fragment {
         });
         binding.btnSppPair.setOnClickListener(v -> openBluetoothSettings());
         binding.btnBleScan.setOnClickListener(v -> requestBleScan());
-        binding.btnClearDemo.setOnClickListener(v -> confirmClearDemo());
         binding.btnClearAll.setOnClickListener(v -> confirmClearAll());
 
         binding.sppSpinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
@@ -279,7 +282,6 @@ public class ConnectionFragment extends Fragment {
             int radioId = R.id.rb_spp;
             if (AppPrefs.SOURCE_BLE.equals(type)) radioId = R.id.rb_ble;
             else if (AppPrefs.SOURCE_TCP.equals(type)) radioId = R.id.rb_tcp;
-            else if (AppPrefs.SOURCE_DEMO.equals(type)) radioId = R.id.rb_demo;
             suppressSourceEvents = true;
             binding.sourceGroup.check(radioId);
             suppressSourceEvents = false;
@@ -391,7 +393,6 @@ public class ConnectionFragment extends Fragment {
     private String sourceTypeForRadio(int radioId) {
         if (radioId == R.id.rb_ble) return AppPrefs.SOURCE_BLE;
         if (radioId == R.id.rb_tcp) return AppPrefs.SOURCE_TCP;
-        if (radioId == R.id.rb_demo) return AppPrefs.SOURCE_DEMO;
         return AppPrefs.SOURCE_SPP;
     }
 
@@ -403,7 +404,6 @@ public class ConnectionFragment extends Fragment {
         binding.sourceSpp.setVisibility(AppPrefs.SOURCE_SPP.equals(type) ? View.VISIBLE : View.GONE);
         binding.sourceBle.setVisibility(AppPrefs.SOURCE_BLE.equals(type) ? View.VISIBLE : View.GONE);
         binding.sourceTcp.setVisibility(AppPrefs.SOURCE_TCP.equals(type) ? View.VISIBLE : View.GONE);
-        binding.sourceDemo.setVisibility(AppPrefs.SOURCE_DEMO.equals(type) ? View.VISIBLE : View.GONE);
         if (AppPrefs.SOURCE_BLE.equals(type)) updateBleSelected();
     }
 
@@ -490,6 +490,22 @@ public class ConnectionFragment extends Fragment {
     /** Llamado desde MainActivity al abrir la app sin tracker configurado: inicia el escaneo manual. */
     public void startManualTrackerSetup() {
         if (binding == null || !isAdded()) return;
+        requestBleScan();
+    }
+
+    /**
+     * Si el intento de conexión acaba en error (el tracker no está a la vista, no responde o no
+     * hay ninguno elegido), se abre la lista de dispositivos y se deja muestreando hasta que el
+     * usuario elija uno o pulse Cancelar. Solo se ofrece una vez por fallo, para no reabrir la
+     * ventana una y otra vez con la reconexión automática.
+     */
+    private void offerDeviceListAfterFailure() {
+        if (scanOfferedForError || scanDialog != null || bleScanner.isScanning()) return;
+        if (binding == null || !isAdded() || isHidden()) return;
+        // Con TCP el problema es la dirección, no el equipo: ahí no tiene sentido escanear.
+        String type = AppPrefs.getSourceType(requireContext());
+        if (!AppPrefs.SOURCE_BLE.equals(type) && !AppPrefs.SOURCE_SPP.equals(type)) return;
+        scanOfferedForError = true;
         requestBleScan();
     }
 
@@ -712,7 +728,9 @@ public class ConnectionFragment extends Fragment {
         binding.btnBleScan.setEnabled(false);
         binding.btnBleScan.setText(R.string.ble_scanning);
 
-        bleScanner.start(new BleScanner.Listener() {
+        // Escaneo continuo: la lista se va refrescando mientras la ventana esté abierta y solo
+        // se detiene al pulsar Cancelar (o al elegir un equipo).
+        bleScanner.startContinuous(new BleScanner.Listener() {
             @Override
             public void onScanResults(List<BleScanner.Item> items) {
                 if (binding == null) return;
@@ -725,7 +743,9 @@ public class ConnectionFragment extends Fragment {
                 for (BleScanner.Item item : scanItems) scanLabels.add(item.display());
                 if (scanAdapter != null) scanAdapter.notifyDataSetChanged();
                 if (scanDialog != null) {
-                    scanDialog.setTitle(items.isEmpty() ? R.string.ble_scan_title_progress : R.string.ble_scan_title);
+                    // Sigue buscando aunque ya haya resultados: el título lo deja claro.
+                    scanDialog.setTitle(items.isEmpty()
+                            ? R.string.ble_scan_title_progress : R.string.ble_scan_title_searching);
                 }
             }
 
@@ -830,20 +850,6 @@ public class ConnectionFragment extends Fragment {
     // ------------------------------------------------------------------
     // Borrado de datos
     // ------------------------------------------------------------------
-
-    private void confirmClearDemo() {
-        new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.dialog_clear_demo_title)
-                .setMessage(R.string.dialog_clear_demo_message)
-                .setNegativeButton(R.string.btn_cancel, null)
-                .setPositiveButton(R.string.btn_delete, (d, w) -> {
-                    int deleted = repository.deleteDemoNodes();
-            ((AprsApp) requireActivity().getApplication()).getMessageRepository().deleteDemo();
-                    updateStatus(controller.getSnapshot());
-                    Toast.makeText(requireContext(), getString(R.string.nodes_cleared_demo, deleted), Toast.LENGTH_SHORT).show();
-                })
-                .show();
-    }
 
     private void confirmClearAll() {
         new MaterialAlertDialogBuilder(requireContext())

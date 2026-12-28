@@ -50,7 +50,6 @@ public class NodeAdapter extends RecyclerView.Adapter<NodeAdapter.VH> {
         NodeRole role = n.role == null ? NodeRole.UNKNOWN : n.role;
 
         h.callsign.setText(n.callsign);
-        h.demo.setVisibility(n.isDemo() ? View.VISIBLE : View.GONE);
         h.badge.setText(role.shortLabel);
         h.badge.setTextColor(color);
         h.badge.setBackground(UiUtils.badgeBackground(color));
@@ -83,7 +82,6 @@ public class NodeAdapter extends RecyclerView.Adapter<NodeAdapter.VH> {
     static class VH extends RecyclerView.ViewHolder {
         final View dot;
         final TextView callsign;
-        final TextView demo;
         final TextView badge;
         final TextView lastTime;
         final TextView comment;
@@ -94,7 +92,6 @@ public class NodeAdapter extends RecyclerView.Adapter<NodeAdapter.VH> {
             super(itemView);
             dot = itemView.findViewById(R.id.node_dot);
             callsign = itemView.findViewById(R.id.node_callsign);
-            demo = itemView.findViewById(R.id.node_demo);
             badge = itemView.findViewById(R.id.node_badge);
             lastTime = itemView.findViewById(R.id.node_last_time);
             comment = itemView.findViewById(R.id.node_comment);

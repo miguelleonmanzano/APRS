@@ -71,7 +71,21 @@ public class BleScanner {
         return scanning;
     }
 
+    /** Escaneo corto (unos segundos) que termina solo avisando con {@code onScanFinished}. */
     public void start(Listener listener) {
+        start(listener, false);
+    }
+
+    /**
+     * Escaneo que no termina solo: sigue muestreando y publicando lo que ve hasta que se llame a
+     * {@link #stop()}. Es el que usa la lista de dispositivos cuando no se encuentra el tracker:
+     * así aparecen los equipos que se enciendan o se acerquen mientras la ventana está abierta.
+     */
+    public void startContinuous(Listener listener) {
+        start(listener, true);
+    }
+
+    private void start(Listener listener, boolean continuous) {
         stop();
         this.listener = listener;
         found.clear();
@@ -113,7 +127,7 @@ public class BleScanner {
                     .build();
             scanning = true;
             scanner.startScan(null, settings, scanCallback);
-            main.postDelayed(this::finish, SCAN_DURATION_MS);
+            if (!continuous) main.postDelayed(this::finish, SCAN_DURATION_MS);
         } catch (SecurityException se) {
             scanning = false;
             listener.onScanFinished("Permiso de Bluetooth denegado");

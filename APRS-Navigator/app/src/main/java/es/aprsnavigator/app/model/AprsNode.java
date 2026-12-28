@@ -20,10 +20,6 @@ public class AprsNode {
     public String lastPath = "";
     public String origin = "live";
 
-    public boolean isDemo() {
-        return "demo".equals(origin);
-    }
-
     public boolean isPositioned() {
         return hasPosition && !(Math.abs(lat) < 0.0001 && Math.abs(lon) < 0.0001);
     }

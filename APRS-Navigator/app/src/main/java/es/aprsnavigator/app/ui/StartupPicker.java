@@ -136,7 +136,9 @@ public final class StartupPicker {
         dialog.setOnCancelListener(d -> close());
         dialog.show();
         update();
-        scanner.start(new BleScanner.Listener() {
+        // Muestreo continuo: la lista sigue viva mientras la ventana esté abierta, así aparecen
+        // los equipos que se encienden después. Solo se detiene al elegir uno o al cerrarla.
+        scanner.startContinuous(new BleScanner.Listener() {
             @Override
             public void onScanResults(List<BleScanner.Item> results) {
                 if (done) return;

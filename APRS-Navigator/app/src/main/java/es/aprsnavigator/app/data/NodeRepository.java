@@ -30,6 +30,9 @@ public class NodeRepository {
         void onNodesChanged();
     }
 
+    /** Único origen posible desde que se retiró la demostración: tráfico real recibido. */
+    public static final String ORIGIN_LIVE = "live";
+
     private static final long DEDUPE_WINDOW_MS = 8000L;
     /**
      * Movimiento mínimo para considerar que la estación se ha desplazado de verdad. El error
@@ -105,13 +108,14 @@ public class NodeRepository {
     /**
      * Registra un paquete decodificado. Devuelve true si se almacenó (false si era duplicado o inválido).
      */
-    public synchronized boolean record(ParsedPacket packet, long now, String origin) {
+    public synchronized boolean record(ParsedPacket packet, long now) {
         if (packet == null) return false;
         // Un objeto o ítem APRS (un repetidor anunciado por un iGate, por ejemplo) es una
         // estación propia: se guarda con el nombre del objeto, no con el del que lo anuncia.
         String source = nodeKey(packet);
         if (source == null) return false;
-        String safeOrigin = "demo".equals(origin) ? "demo" : "live";
+        // Todo lo que entra viene del aire: la fuente de demostración ya no existe.
+        String safeOrigin = ORIGIN_LIVE;
 
         String fingerprint = source + "|" + packet.info;
         Long seenAt = recentFingerprints.get(fingerprint);
@@ -204,7 +208,7 @@ public class NodeRepository {
                 writeNode(d);
             }
 
-            insertPacketLog(packet, now, safeOrigin);
+            insertPacketLog(packet, now);
             packetLogCounter++;
             if (packetLogCounter % 20 == 0) {
                 db.execSQL("DELETE FROM packets WHERE id NOT IN (SELECT id FROM packets ORDER BY id DESC LIMIT " + MAX_PACKET_LOG + ")");
@@ -232,7 +236,7 @@ public class NodeRepository {
      * no la haya transmitido. Actualiza las coordenadas y la hora de la última noticia, pero no
      * cuenta como trama recibida ni toca el símbolo ni el comentario.
      */
-    public synchronized void recordTrackerPosition(String callsign, double lat, double lon, long now, String origin) {
+    public synchronized void recordTrackerPosition(String callsign, double lat, double lon, long now) {
         if (!AprsParser.isValidCallsign(callsign) || !GeoUtils.isUsablePosition(lat, lon)) return;
         db.beginTransaction();
         try {
@@ -249,7 +253,7 @@ public class NodeRepository {
             }
             boolean hadPosition = node.hasPosition;
             double movedKm = hadPosition ? GeoUtils.haversineKm(node.lat, node.lon, lat, lon) : Double.MAX_VALUE;
-            node.origin = "demo".equals(origin) ? "demo" : "live";
+            node.origin = ORIGIN_LIVE;
             node.lat = lat;
             node.lon = lon;
             node.hasPosition = true;
@@ -287,14 +291,14 @@ public class NodeRepository {
                 new Object[]{callsign, callsign});
     }
 
-    private void insertPacketLog(ParsedPacket p, long now, String origin) {
+    private void insertPacketLog(ParsedPacket p, long now) {
         ContentValues cv = new ContentValues();
         cv.put("ts", now);
         cv.put("source", p.source);
         String raw = p.rawLine == null ? "" : p.rawLine;
         cv.put("raw", raw.length() > 500 ? raw.substring(0, 500) : raw);
         cv.put("type", p.type == null ? "OTHER" : p.type.name());
-        cv.put("origin", origin);
+        cv.put("origin", ORIGIN_LIVE);
         cv.put("has_position", p.hasPosition ? 1 : 0);
         if (p.hasPosition) {
             cv.put("lat", p.lat);
@@ -391,10 +395,6 @@ public class NodeRepository {
         return scalar("SELECT COUNT(*) FROM nodes WHERE has_position = 1 AND last_seen >= " + cutoff());
     }
 
-    public synchronized int countDemoNodes() {
-        return scalar("SELECT COUNT(*) FROM nodes WHERE origin = 'demo' AND last_seen >= " + cutoff());
-    }
-
     public synchronized int countLiveNodes() {
         return scalar("SELECT COUNT(*) FROM nodes WHERE origin = 'live' AND last_seen >= " + cutoff());
     }
@@ -452,7 +452,12 @@ public class NodeRepository {
         return removed;
     }
 
-    public synchronized int deleteDemoNodes() {
+    /**
+     * Limpieza de los datos que dejó la antigua demostración en instalaciones anteriores: se
+     * ejecuta una vez al arrancar, junto con la purga por antigüedad, y en una base nueva no
+     * borra nada.
+     */
+    public synchronized int deleteLegacyDemoData() {
         int deleted;
         db.beginTransaction();
         try {

@@ -3,8 +3,8 @@
 ## Problema
 `lorarx` entrega por JSON (`-j`) TODAS las tramas decodificadas, incluidas las
 que fallan el CRC (campo `"crc": 0`). Con señales débiles eso produce tramas
-con errores de bits: indicativos falsos (p.ej. `GA5KGJ-5` por `EA5KGJ-5`,
-`FB5KGJ-15` por `EA5KGJ-15`, `FA5RCA-13` por `EB5RCA-13`), destinos y
+con errores de bits: indicativos falsos (p.ej. `GA5XXX-5` por `EA5XXX-5`,
+`FB5XXX-15` por `EA5XXX-15`, `FA5RCA-13` por `EB5RCA-13`), destinos y
 posiciones corruptas. El flag `-Q` de lorarx solo filtra la salida UDP (`-u`),
 NO el JSON.
 
@@ -41,8 +41,8 @@ externas.
 ### 2. app.py — algoritmo de corrección
 En `store_frame()`:
 - **CRC válido (`crc == 1`) o ausente (`None`)**: la trama se acepta TAL CUAL.
-  Esto garantiza que una estación real cercana (p.ej. `EA5KGJ-14`, Chirptenna
-  en el QTH del receptor) NUNCA se fusione con `EA5KGJ-11/-15/-17`.
+  Esto garantiza que una estación real cercana (p.ej. `EA5XXX-14`, Chirptenna
+  en el QTH del receptor) NUNCA se fusione con `EA5XXX-11/-15/-17`.
 - **CRC fallido (`crc` 0 o -1)**: `_resolve_bad_crc()` intenta corregir:
   1. Si el indicativo ya es una estación establecida → se confía en él.
   2. Si no, se buscan candidatas entre estaciones establecidas
@@ -80,8 +80,8 @@ Si el archivo upstream cambió, aplicar a mano solo el bloque de `parseAprs`.
 
 ## Limpieza de BD (2026-12-08)
 Se borraron las estaciones fantasma confirmadas (errores de bits de
-estaciones reales): FA5RCA-13, FB5KGJ-15, VB5RCA-13, VA5KGJ-17, VA5KGJ-14,
-CG5KGJ-17, ECUKGJ-11, GA5KGJ-5, ED4ZAD-13, EB5TC-11.
+estaciones reales): FA5RCA-13, FB5XXX-15, VB5RCA-13, VA5KGJ-17, VA5KGJ-14,
+CG5KGJ-17, ECUKGJ-11, GA5XXX-5, ED4ZAD-13, EB5TC-11.
 Se conservaron las estaciones reales de 1-2 tramas (ED5YBE-10, EA5WA-10,
-EA5LN-10, EC5Z-10, EA5JZL-11, EA5RKS-10, FA6XJR-8) y EA5KGJ-14 (Chirptenna
+EA5LN-10, EC5Z-10, EA5JZL-11, EA5RKS-10, FA6XJR-8) y EA5XXX-14 (Chirptenna
 local, QTH del receptor).

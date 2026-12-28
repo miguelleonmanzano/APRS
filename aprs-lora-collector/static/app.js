@@ -56,7 +56,7 @@
   var RX_ID = 'SDR';
   var RX_LAT = 38.9865;
   var RX_LON = -1.857;
-  var RX_LABEL = 'EA5KGJ · Albacete';
+  var RX_LABEL = 'EA5XXX · Albacete';
 
   function nodeRadius(count) {
     return 5 + Math.min(8, Math.log2(1 + count) * 2);

@@ -177,8 +177,7 @@ public class MessagesFragment extends Fragment
         String own = controller.getMessageCallsign();
         String status;
         if (own.isEmpty()) status = getString(R.string.messages_no_callsign);
-        else if (can) status = getString(AppPrefs.SOURCE_DEMO.equals(AppPrefs.getSourceType(requireContext()))
-                ? R.string.messages_ready_demo : R.string.messages_ready, own);
+        else if (can) status = getString(R.string.messages_ready, own);
         else status = getString(R.string.messages_cannot_send);
         binding.messagesStatus.setText(status);
         String typed = binding.messageInput.getText().toString();

@@ -19,13 +19,12 @@
     <string name="btn_clear_search">Borrar búsqueda</string>
     <string name="btn_connection_status">Estado de la conexión APRS</string>
     <string name="status_disconnected">Sin conexión APRS</string>
-    <string name="status_disconnected_hint">Conecta tu tracker o prueba la demo</string>
+    <string name="status_disconnected_hint">Conecta tu tracker APRS LoRa</string>
     <string name="btn_connect">Conectar</string>
     <string name="btn_disconnect">Desconectar</string>
     <string name="btn_see_connection">Ver conexión</string>
     <string name="btn_connection_short">Estado</string>
     <string name="node_no_position_short">Sin posición</string>
-    <string name="map_demo_prefix">Demo</string>
     <string name="node_role_unknown">Sin clasificar</string>
     <string name="btn_follow">Seguir</string>
     <string name="btn_following">Siguiendo</string>
@@ -177,7 +176,6 @@
     <string name="nodes_no_matches_title">Sin coincidencias</string>
     <string name="nodes_no_matches_hint">Prueba con otro indicativo o cambia el filtro.</string>
     <string name="node_no_position">Sin posición · solo paquetes</string>
-    <string name="node_demo">DEMO</string>
     <string name="node_last_seen_now">ahora mismo</string>
 
     <!-- Mapas -->
@@ -245,7 +243,6 @@
     <string name="source_spp">Bluetooth SPP · tracker APRS</string>
     <string name="source_ble">Bluetooth LE · tracker con UART</string>
     <string name="source_tcp">Red local TCP · digipeater o iGate</string>
-    <string name="source_demo">Demostración · tráfico simulado en Albacete</string>
     <string name="spp_label">Dispositivo emparejado</string>
     <string name="spp_none">Ningún dispositivo seleccionado</string>
     <string name="spp_select_hint">Selecciona un dispositivo…</string>
@@ -253,7 +250,6 @@
     <string name="connection_detail_idle">Elige una fuente y pulsa Conectar.</string>
     <string name="connection_status_line">%1$s · %2$s</string>
     <string name="connection_packets_and_nodes">%1$d paquetes recibidos · %2$d nodos (%3$d con posición)</string>
-    <string name="nodes_cleared_demo">Nodos de demostración borrados: %1$d</string>
     <string name="nodes_cleared_all">Base de nodos borrada</string>
     <string name="ble_scan_title_progress">Dispositivos Bluetooth LE · Buscando…</string>
     <string name="spp_hint">Empareja el tracker en los Ajustes de Bluetooth de Android y selecciónalo aquí. Se usa el perfil SPP (RFCOMM) y solo se reciben datos.</string>
@@ -262,24 +258,21 @@
     <string name="btn_ble_scan">Buscar dispositivos BLE</string>
     <string name="ble_hint">Busca trackers con UART virtual (Nordic UART, HM-10 u otras características notificables).</string>
     <string name="ble_scan_title">Dispositivos Bluetooth LE</string>
+    <string name="ble_scan_title_searching">Dispositivos LE · sigue buscando…</string>
     <string name="ble_scanning">Buscando…</string>
     <string name="ble_scan_none">No se encontraron dispositivos LE</string>
     <string name="tcp_host_hint">IP o nombre (ej. 192.168.1.50)</string>
     <string name="tcp_port_hint">Puerto</string>
     <string name="tcp_hint">Para alimentarse de un digipeater o iGate de la red local que exponga el flujo APRS por TCP (texto TNC2, KISS o NMEA). No se transmite nada.</string>
-    <string name="demo_hint">Genera estaciones, digipeaters y trackers simulados alrededor de Albacete para probar la app sin hardware ni internet. Los nodos de demostración se marcan como DEMO.</string>
     <string name="switch_auto_reconnect">Reconectar automáticamente</string>
     <string name="switch_auto_follow">Centrar el mapa en mi estación</string>
     <string name="activity_title">Actividad reciente</string>
     <string name="activity_empty">Todavía no hay actividad. Conecta una fuente para ver los paquetes recibidos.</string>
     <string name="data_title">Datos</string>
-    <string name="btn_clear_demo">Borrar nodos de demostración</string>
     <string name="btn_clear_all">Borrar todos los nodos</string>
     <string name="data_hint">La base de nodos y el historial de posiciones se guardan solo en este teléfono.</string>
     <string name="dialog_clear_all_title">Borrar todos los nodos</string>
     <string name="dialog_clear_all_message">Se eliminarán todos los nodos, su historial de posiciones y el registro de paquetes. Esta acción no se puede deshacer.</string>
-    <string name="dialog_clear_demo_title">Borrar nodos de demostración</string>
-    <string name="dialog_clear_demo_message">Se eliminarán los nodos EA5DEMO y su historial. Si la fuente de demostración sigue conectada, volverán a aparecer.</string>
 
     <!-- Permisos y avisos -->
     <string name="permission_bluetooth_required">Se necesita permiso de Bluetooth para usar esta fuente.</string>
@@ -340,7 +333,6 @@
     <string name="messages_empty">Todavía no hay mensajes.</string>
     <string name="messages_empty_chat">Sin mensajes con esta estación.</string>
     <string name="messages_ready">Envías como %1$s · sale por radio</string>
-    <string name="messages_ready_demo">Envías como %1$s · demostración, no sale por radio</string>
     <string name="messages_cannot_send">Para enviar, conecta un tracker Chirptenna por Bluetooth LE</string>
     <string name="messages_no_callsign">Aún no se conoce el indicativo de tu tracker</string>
     <string name="messages_send_failed">No se pudo enviar. Inténtalo de nuevo.</string>

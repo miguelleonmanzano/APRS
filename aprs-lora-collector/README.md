@@ -19,7 +19,7 @@ Un único script Python (solo biblioteca estándar, **sin dependencias pip**) qu
 - 🏷️ **Trackers por movimiento**: manda el movimiento. Cualquier estación (SSID 1-15, también -10 a -15 aunque por convención sean digis/iGates, porque un usuario puede asignarles un SSID alto por error) cuyas últimas 5 posiciones no sean todas idénticas se marca como tracker (estrella con T). Si repite 5 veces la misma posición (5 decimales) es una estación fija (digi/iGate o normal); un SSID 10-15 idéntico en todas sus posiciones se descarta como tracker de inmediato. Vuelve a ser tracker en cuanto emite una posición distinta. Un digi que emite posiciones y se mueve también es tracker.
 - 🗺️ **Estaciones fijas visibles**: las estaciones fijas se dibujan como estaciones normales (no como trackers), también si tienen un SSID de tracker mal asignado.
 - 📦 **Feed de paquetes SSE** (`/events`): mensajes, status, weather, posición y comentarios, más recientes primero.
-- 🧹 **Corrección de indicativos con CRC fallido**: las tramas LoRa con CRC malo pueden traer indicativos corruptos (`GA5KGJ-5` por `EA5KGJ-5`). Se corrigen solo cuando la evidencia apunta a una única estación establecida (Levenshtein + SSID + comentario + destino + proximidad); si hay ambigüedad, se descartan. Las tramas con CRC válido **nunca** se modifican. Ver [`patches/README.md`](patches/README.md).
+- 🧹 **Corrección de indicativos con CRC fallido**: las tramas LoRa con CRC malo pueden traer indicativos corruptos (`GA5XXX-5` por `EA5XXX-5`). Se corrigen solo cuando la evidencia apunta a una única estación establecida (Levenshtein + SSID + comentario + destino + proximidad); si hay ambigüedad, se descartan. Las tramas con CRC válido **nunca** se modifican. Ver [`patches/README.md`](patches/README.md).
 - 🛰️ **Rescue parser**: decodifica posiciones comprimidas base91 con overlay que el parser de OpenWebRX no reconoce, para no perder estaciones.
 - 📏 **Filtros de cordura**: descarta posiciones imposibles (> 1000 km del receptor por defecto) y "teletransportes" en tracks (velocidad > 300 km/h).
 - 📊 **Estadísticas**: tráfico por hora/día, estaciones más activas, top digipeaters, ranking de desvío de frecuencia (AFC/Hz y ppm), mejores SNR, récords de distancia.
@@ -142,7 +142,7 @@ corrección detalladas en [`patches/README.md`](patches/README.md).
 | `SITE_TITLE` | `SDR APRS LoRa` | Título de la web y de la pestaña del navegador |
 | `OWRX_SETTINGS` | `/var/lib/openwebrx/settings.json` | Para resolver nombres de presets en la UI |
 | `OWRX_OFFSET` | `0` | Offset de frecuencia del demodulador |
-| `RX_ID` / `RX_LABEL` | `SDR` / `EA5KGJ · Albacete` | Identidad del receptor en el mapa/grafo |
+| `RX_ID` / `RX_LABEL` | `SDR` / `EA5XXX · Albacete` | Identidad del receptor en el mapa/grafo |
 | `RX_LAT` / `RX_LON` | `38.9865` / `-1.857` | QTH del receptor (ancla de distancias) |
 | `APRS_RETENTION_DAYS` | `365` | Días de retención de tramas |
 | `APRS_MAX_DB_MB` | `256` | Tope duro de tamaño de la BD |
@@ -152,7 +152,7 @@ corrección detalladas en [`patches/README.md`](patches/README.md).
 | `APRS_CORRECT_*` | ver `patches/README.md` | Parámetros del corrector de CRC |
 
 > ⚠️ Los valores por defecto de `RX_*` corresponden a la instalación original
-> (Albacete, EA5KGJ). **Pon tu QTH e indicativo** en `aprs-web.env` antes de
+> (Albacete, EA5XXX). **Pon tu QTH e indicativo** en `aprs-web.env` antes de
 > desplegar; el perfil LoRa APRS se autodetecta por nombre.
 
 ## API
@@ -161,7 +161,7 @@ corrección detalladas en [`patches/README.md`](patches/README.md).
 |----------|-------------|
 | `GET /events` | Stream SSE de tramas en vivo (+ keepalive) |
 | `GET /api/recent?limit=100&sources=CS1,CS2` | Tramas recientes (opcional: solo posiciones de ciertos indicativos, 24 h) |
-| `GET /api/track?callsign=EA5KGJ-14&range=day` | Track de una estación (rangos: `1m 15m hour 6h 12h day week month total`) |
+| `GET /api/track?callsign=EA5XXX-14&range=day` | Track de una estación (rangos: `1m 15m hour 6h 12h day week month total`) |
 | `GET /api/graph?range=hour&callsign=…` | Grafo de red (ego-network si se pasa callsign) |
 | `GET /api/stats` | Estadísticas, rankings y récords |
 | `GET /api/station?callsign=…&range=…` | Detalle de estación |

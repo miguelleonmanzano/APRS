@@ -2,7 +2,7 @@
 
 Aplicación Android **nativa y offline** para usar el teléfono como navegador con APRS. Se conecta a un tracker (Bluetooth LE, Bluetooth SPP) o a un digipeater/iGate de la red local, guarda las estaciones que oye y las dibuja sobre un mapa que no necesita internet.
 
-**[⬇ Descargar APRS Navigator 1.12.8 (APK)](https://github.com/miguelleonmanzano/APRS/releases/latest/download/APRS-Navigator-1.12.8.apk)** · Android 8.0 o superior
+**[⬇ Descargar APRS Navigator 1.12.9 (APK)](https://github.com/miguelleonmanzano/APRS/releases/latest/download/APRS-Navigator-1.12.9.apk)** · Android 8.0 o superior
 
 | Mapa | Navegar | Rastreo |
 |---|---|---|
@@ -20,7 +20,7 @@ Aplicación Android **nativa y offline** para usar el teléfono como navegador c
 |---|
 | ![Gestor de mapas](docs/screenshots/10-mapas.png) |
 
-> Capturas de la versión 1.10.1 en un emulador Android, con la fuente **Demostración** (estaciones simuladas `DEMO`) y una ubicación ficticia.
+> Capturas de la versión 1.10.1 en un emulador Android, con tráfico simulado (la antigua fuente de demostración, ya retirada) y una ubicación ficticia.
 
 ---
 
@@ -36,7 +36,7 @@ Aplicación Android **nativa y offline** para usar el teléfono como navegador c
 - **Fila de indicadores**, igual en todas las pantallas con mapa (Mapa, Rastreo y Navegador), en este orden: **Bluetooth** con el indicativo de nuestro tracker (verde enlazado, rojo hasta que se conecta; en el Mapa, al tocarlo se abre la **configuración de dispositivos**), **GPS APRS** (el del tracker) y **GPS móvil** (verde si dan posición, rojo si no, con el número de satélites) y la **brújula del teléfono** (verde si funciona, rojo si no hay datos o es imprecisa).
 - **Chincheta**: una pulsación larga en el mapa la coloca; su botón **Rastreo** abre la navegación hasta ese punto (sin transmitir nada). Tocar en otro sitio la quita.
 - **Rastreo** dibuja además la ruta recorrida (la del tracker; si no la hay, la del teléfono mientras la pantalla está abierta).
-- **Conexión**: al abrir la app o pulsar **Conectar** busca el último tracker usado. Si no está, abre el emparejamiento con los dispositivos Bluetooth LE visibles. Al **Desconectar** también se muestran.
+- **Conexión**: al abrir la app o pulsar **Conectar** busca el último tracker usado. Si no está, abre la lista de dispositivos Bluetooth LE visibles y **sigue muestreando hasta que se pulse Cancelar**, así que los equipos que se enciendan después aparecen solos. Al **Desconectar** también se muestran.
 - **Satélites del GPS APRS**: los da Chirptenna por NUS; los trackers LoRa APRS (CA2RXU) necesitan **Send GPS NMEA sentences** activado en el apartado Bluetooth de su configuración web.
 
 ### Reglas de encuadre
@@ -68,7 +68,6 @@ La flecha usa la brújula del teléfono (plano o levantado) y señala hacia dón
   | Bluetooth LE | BLE-KISS (Chirptenna y otros TNC) y canal de eventos NUS; también HM-10 |
   | Bluetooth SPP | Trackers con puerto serie Bluetooth ya emparejados |
   | Red local TCP | Digipeater o iGate que publique TNC2, KISS/AX.25 o NMEA (solo recepción) |
-  | Demostración | Estaciones simuladas en Albacete, sin hardware |
 
 - Al elegir un tracker se indican su indicativo y SSID, que se recuerdan por dispositivo. En Chirptenna la app también los aprende del propio equipo.
 - **GPS del tracker**: satélites y si ya hay posición para mandar la baliza. Con LoRa APRS Tracker (4.0.2 o posterior) hay que activar `Send GPS NMEA sentences`.
@@ -87,7 +86,6 @@ Botón **Mensajes** del menú (y botón «Mensaje» en la ficha de cada estació
 - **Recibir**: se guardan los mensajes dirigidos a nuestro indicativo que entregue cualquier fuente.
 - Hasta 67 caracteres ASCII (las tildes y la «ñ» se envían sin ellas).
 - Estados: enviando, recibido (acuse), rechazado, sin acuse, sin confirmar (se envió otro antes de llegar el acuse; el tracker solo sigue un envío).
-- En la fuente Demostración el envío y la respuesta son simulados.
 
 ### Avisos sonoros
 
@@ -113,13 +111,13 @@ La app transmite por radio, a través del tracker y con ruta `WIDE1-1`, en estos
 
 ## Instalación
 
-Descarga [`APRS-Navigator-1.12.8.apk`](https://github.com/miguelleonmanzano/APRS/releases/latest/download/APRS-Navigator-1.12.8.apk) y ábrelo en el teléfono (permitiendo instalar apps desconocidas), o usa:
+Descarga [`APRS-Navigator-1.12.9.apk`](https://github.com/miguelleonmanzano/APRS/releases/latest/download/APRS-Navigator-1.12.9.apk) y ábrelo en el teléfono (permitiendo instalar apps desconocidas), o usa:
 
 ```bash
-adb install -r APRS-Navigator-1.12.8.apk
+adb install -r APRS-Navigator-1.12.9.apk
 ```
 
-SHA-256: `fa03d055e429e2628da8b52008fcdf12cec1a2ec18eec32c86e588da0ae137b6`
+SHA-256: `dab9437b5403cea592a5bc04b57c506996e4330e4c1de7e3dba8fe7ced87afe5`
 
 Es una compilación *debug*, firmada con la clave de depuración de Android.
 
@@ -131,7 +129,7 @@ Requisitos: JDK 17 y Android SDK con plataforma 35. Gradle va incluido (wrapper)
 
 ```bash
 ./gradlew assembleDebug          # app/build/outputs/apk/debug/app-debug.apk
-./gradlew testDebugUnitTest      # 92 pruebas unitarias
+./gradlew testDebugUnitTest      # 146 pruebas unitarias
 ./gradlew lintDebug
 ```
 
@@ -145,7 +143,7 @@ app/src/main/java/es/aprsnavigator/app/
 ├── data/      # SQLite, clasificación de nodos, provincias y preferencias
 ├── map/       # Teselas, descargas y proveedor offline (osmdroid)
 ├── model/     # Nodo, posición, paquete, estado GPS
-├── service/   # Conexión, transportes (BLE, SPP, TCP, demo), sonidos y servicio
+├── service/   # Conexión, transportes (BLE, SPP, TCP), sonidos y servicio
 └── ui/        # Mapa, Navegador, Rastreo, Tráfico, Mensajes, Mapas y Configuración
 ```
 

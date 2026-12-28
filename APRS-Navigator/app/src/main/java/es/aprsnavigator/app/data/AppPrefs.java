@@ -13,7 +13,6 @@ public final class AppPrefs {
     public static final String SOURCE_SPP = "spp";
     public static final String SOURCE_BLE = "ble";
     public static final String SOURCE_TCP = "tcp";
-    public static final String SOURCE_DEMO = "demo";
 
     private static final String FILE = "aprs_navigator_prefs";
     private static final String KEY_SOURCE = "source_type";
@@ -64,8 +63,6 @@ public final class AppPrefs {
                 return "Bluetooth LE";
             case SOURCE_TCP:
                 return "Red local (TCP)";
-            case SOURCE_DEMO:
-                return "Demostración";
             default:
                 return "Sin conexión";
         }
@@ -73,7 +70,8 @@ public final class AppPrefs {
 
     public static String getSourceType(Context c) {
         String v = p(c).getString(KEY_SOURCE, SOURCE_SPP);
-        if (!SOURCE_SPP.equals(v) && !SOURCE_BLE.equals(v) && !SOURCE_TCP.equals(v) && !SOURCE_DEMO.equals(v)) {
+        // Cualquier valor desconocido (incluida la antigua fuente "demo", ya retirada) vuelve a SPP.
+        if (!SOURCE_SPP.equals(v) && !SOURCE_BLE.equals(v) && !SOURCE_TCP.equals(v)) {
             return SOURCE_SPP;
         }
         return v;

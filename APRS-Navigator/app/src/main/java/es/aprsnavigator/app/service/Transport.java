@@ -4,7 +4,7 @@ import es.aprsnavigator.app.model.ConnectionSnapshot;
 import es.aprsnavigator.app.model.ParsedPacket;
 import es.aprsnavigator.app.model.TrackerGpsStatus;
 
-/** Fuente de paquetes APRS (tracker Bluetooth, digipeater TCP o demostración). */
+/** Fuente de paquetes APRS (tracker Bluetooth SPP o LE, digipeater o iGate por TCP). */
 public interface Transport {
     interface Callback {
         void onState(ConnectionSnapshot.State state, String detail);

@@ -106,8 +106,6 @@ public class ConnectionController {
     private int generation;
     private boolean desired;
 
-    /** Indicativo de la demostración cuando no hay ninguno guardado. */
-    static final String DEMO_CALLSIGN = "EA5DEMO-9";
     private final MessageRepository messages;
 
     public ConnectionController(Context context, NodeRepository repository, MessageRepository messages,
@@ -439,8 +437,6 @@ public class ConnectionController {
                 int port = AppPrefs.getTcpPort(context);
                 if (port < 1 || port > 65535) return "El puerto TCP debe estar entre 1 y 65535";
                 return null;
-            case AppPrefs.SOURCE_DEMO:
-                return null;
             default:
                 return "Fuente APRS no válida";
         }
@@ -455,9 +451,6 @@ public class ConnectionController {
                 break;
             case AppPrefs.SOURCE_TCP:
                 t = new TcpTransport(context);
-                break;
-            case AppPrefs.SOURCE_DEMO:
-                t = new DemoTransport(context);
                 break;
             case AppPrefs.SOURCE_SPP:
             default:
@@ -549,11 +542,10 @@ public class ConnectionController {
         // transmitido: se guarda como la de nuestro nodo (como mucho cada 15 s).
         long nowMs = System.currentTimeMillis();
         if (gps.hasPosition() && !ownCallsign.isEmpty() && repository != null
-                && !AppPrefs.SOURCE_DEMO.equals(prev.sourceType)
                 && nowMs - lastTrackerPositionAt >= TRACKER_POSITION_MIN_INTERVAL_MS) {
             lastTrackerPositionAt = nowMs;
             s.trackerOwnPositionAt = nowMs;
-            repository.recordTrackerPosition(ownCallsign, gps.lat, gps.lon, nowMs, "live");
+            repository.recordTrackerPosition(ownCallsign, gps.lat, gps.lon, nowMs);
         }
         snapshot = s;
         // Las sentencias NMEA renuevan el estado cada segundo; solo se avisa a la interfaz
@@ -592,7 +584,7 @@ public class ConnectionController {
             case AppPrefs.SOURCE_TCP:
                 return "tcp:" + AppPrefs.getTcpHost(context) + ":" + AppPrefs.getTcpPort(context);
             default:
-                return "demo";
+                return "";
         }
     }
 
@@ -699,8 +691,7 @@ public class ConnectionController {
                 return;
             }
         }
-        if (desired && gen == generation && AppPrefs.isAutoReconnect(context)
-                && !AppPrefs.SOURCE_DEMO.equals(s.sourceType)) {
+        if (desired && gen == generation && AppPrefs.isAutoReconnect(context)) {
             s.state = ConnectionSnapshot.State.RECONNECTING;
             s.detail = detail + " · Reintentando en 3 s";
             snapshot = s;
@@ -812,9 +803,7 @@ public class ConnectionController {
 
     /** Indicativo con el que se envían y reciben mensajes; vacío si aún no se conoce. */
     public String getMessageCallsign() {
-        String own = getOwnCallsign().trim().toUpperCase(Locale.ROOT);
-        boolean demo = AppPrefs.SOURCE_DEMO.equals(AppPrefs.getSourceType(context));
-        return own.isEmpty() && demo ? DEMO_CALLSIGN : own;
+        return getOwnCallsign().trim().toUpperCase(Locale.ROOT);
     }
 
     public boolean canSendMessages() {
@@ -898,7 +887,7 @@ public class ConnectionController {
     }
 
     private String messageOrigin() {
-        return AppPrefs.SOURCE_DEMO.equals(snapshot.sourceType) ? "demo" : "live";
+        return NodeRepository.ORIGIN_LIVE;
     }
 
     private void handleMessagePacket(ParsedPacket packet) {
@@ -940,7 +929,6 @@ public class ConnectionController {
 
     private void handlePacket(Transport source, int gen, ParsedPacket packet) {
         if (source != transport || gen != generation) return;
-        String origin = AppPrefs.SOURCE_DEMO.equals(snapshot.sourceType) ? "demo" : "live";
         long now = System.currentTimeMillis();
         // Algunas estaciones (iGate/digi LoRa) contestan a ?APRSP con un mensaje de texto
         // «iGate QTH: <lat> <lon>» en vez de una trama de posición. Si llega por RF, se usa
@@ -955,7 +943,7 @@ public class ConnectionController {
                 packet.comment = "QTH: " + String.format(Locale.ROOT, "%.4f, %.4f", qth[0], qth[1]);
             }
         }
-        boolean stored = repository.record(packet, now, origin);
+        boolean stored = repository.record(packet, now);
         handleMessagePacket(packet);
         if (packet.transmittedByTracker) txEventsSeen = true;
 
@@ -1187,7 +1175,6 @@ public class ConnectionController {
 
     /** Cada conexión nueva (al abrir la app o cambiar de tracker) transmite una baliza en cuanto hay posición. */
     private void armStartupBeacon() {
-        if (AppPrefs.SOURCE_DEMO.equals(snapshot.sourceType)) return;
         startupBeaconPending = true;
         startupBeaconDeadline = System.currentTimeMillis() + STARTUP_BEACON_GIVE_UP_MS;
         final int gen = generation;

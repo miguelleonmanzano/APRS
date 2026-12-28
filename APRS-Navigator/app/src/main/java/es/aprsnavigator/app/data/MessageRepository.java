@@ -235,8 +235,8 @@ public class MessageRepository {
         changed();
     }
 
-    public void deleteDemo() {
-        db().delete("messages", "origin = 'demo'", null);
-        changed();
+    /** Borra los mensajes que dejó la antigua demostración; en una base nueva no hay ninguno. */
+    public void deleteLegacyDemoData() {
+        if (db().delete("messages", "origin = 'demo'", null) > 0) changed();
     }
 }

@@ -307,7 +307,7 @@ public class NodeOverlay extends Overlay {
 
     private RectF computeLabelRect(MapView mapView, float x, float y, AprsNode node) {
         if (isOwn(node)) return new RectF();
-        String title = node.callsign + (node.isDemo() ? " · demo" : "");
+        String title = node.callsign;
         String time = UiUtils.formatLastPacketTime(context, node.lastSeen, System.currentTimeMillis());
         Paint.FontMetrics fm1 = labelTextPaint.getFontMetrics();
         Paint.FontMetrics fm2 = labelTimePaint.getFontMetrics();
@@ -360,7 +360,7 @@ public class NodeOverlay extends Overlay {
     private void drawLabel(Canvas canvas, MapView mapView, float x, float y, AprsNode node,
                            boolean selected, List<RectF> placedLabels) {
         if (isOwn(node)) return;
-        String title = node.callsign + (node.isDemo() ? " · demo" : "");
+        String title = node.callsign;
         String time = UiUtils.formatLastPacketTime(context, node.lastSeen, System.currentTimeMillis());
         Paint.FontMetrics fm1 = labelTextPaint.getFontMetrics();
         Paint.FontMetrics fm2 = labelTimePaint.getFontMetrics();

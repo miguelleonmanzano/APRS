@@ -504,7 +504,7 @@ public class MapFragment extends Fragment implements NodeOverlay.Listener {
         Context ctx = requireContext();
         binding.nodeCallsign.setText(n.callsign);
         NodeRole role = n.role == null ? NodeRole.UNKNOWN : n.role;
-        String roleText = role.label + (n.isDemo() ? " · DEMO" : "");
+        String roleText = role.label;
         if (n.lastPath != null && !n.lastPath.isEmpty()) {
             roleText += " · vía " + n.lastPath;
         }

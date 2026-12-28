@@ -54,20 +54,6 @@
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/node_demo"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:background="@drawable/bg_attribution"
-                    android:paddingEnd="5dp"
-                    android:paddingStart="5dp"
-                    android:text="@string/node_demo"
-                    android:textColor="@color/role_digi"
-                    android:textSize="9sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
-
-                <TextView
                     android:id="@+id/node_badge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"

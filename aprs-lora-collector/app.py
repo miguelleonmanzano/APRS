@@ -102,7 +102,7 @@ PRUNE_SEC      = int(os.environ.get('APRS_PRUNE_SEC', '900'))
 RX_ID    = os.environ.get('RX_ID', 'SDR')
 RX_LAT   = float(os.environ.get('RX_LAT', '38.9865'))
 RX_LON   = float(os.environ.get('RX_LON', '-1.857'))
-RX_LABEL = os.environ.get('RX_LABEL', 'EA5KGJ \u00b7 Albacete')
+RX_LABEL = os.environ.get('RX_LABEL', 'EA5XXX \u00b7 Albacete')
 
 BASE_DIR   = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, 'static')
@@ -275,10 +275,10 @@ def position_sane(lat, lon):
 
 # ---------------- callsign correction for bad-CRC decodes ----------------
 # A failed LoRa CRC means bit errors: the callsign may be a corrupted variant of a
-# real station (GA5KGJ-5 -> EA5KGJ-5, FB5KGJ-15 -> EA5KGJ-15). When the evidence
+# real station (GA5XXX-5 -> EA5XXX-5, FB5XXX-15 -> EA5XXX-15). When the evidence
 # points unambiguously to one established station we correct it; otherwise we drop
 # the frame. Frames with a valid CRC are always trusted as-is, so a real nearby
-# station (e.g. EA5KGJ-14) is never merged into EA5KGJ-11/-15/-17.
+# station (e.g. EA5XXX-14) is never merged into EA5XXX-11/-15/-17.
 CORRECT_MIN_ESTABLISHED = int(os.environ.get('APRS_CORRECT_MIN_ESTABLISHED', '5'))
 CORRECT_RECENT_DAYS     = float(os.environ.get('APRS_CORRECT_RECENT_DAYS', '30'))
 CORRECT_MAX_DIST        = int(os.environ.get('APRS_CORRECT_MAX_DIST', '2'))

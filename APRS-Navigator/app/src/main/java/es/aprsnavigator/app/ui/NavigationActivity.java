@@ -446,7 +446,7 @@ public class NavigationActivity extends AppCompatActivity {
         if (binding == null || target == null) return;
         long now = System.currentTimeMillis();
         NodeRole role = target.role == null ? NodeRole.UNKNOWN : target.role;
-        String roleText = role.label + (target.isDemo() ? " · DEMO" : "");
+        String roleText = role.label;
         if (target.lastPath != null && !target.lastPath.isEmpty()) roleText += " · vía " + target.lastPath;
         if (pinTarget) roleText = getString(R.string.nav_pin_role);
         binding.navTargetCallsign.setText(target.callsign);

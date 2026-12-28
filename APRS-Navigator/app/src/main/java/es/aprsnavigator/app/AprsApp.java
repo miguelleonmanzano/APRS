@@ -42,6 +42,9 @@ public class AprsApp extends Application {
                 long now = System.currentTimeMillis();
                 nodeRepository.purgeOlderThan(now);
                 messageRepository.purgeOlderThan(now);
+                // Restos de la demostración de versiones anteriores: fuera de la base.
+                nodeRepository.deleteLegacyDemoData();
+                messageRepository.deleteLegacyDemoData();
             } catch (RuntimeException ignored) {
                 // una limpieza fallida no debe impedir que la app funcione
             }
